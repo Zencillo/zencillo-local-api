@@ -1,5 +1,7 @@
 """Operaciones de puente para migraciones API_ONLY pendientes."""
 from datetime import datetime
+from decimal import Decimal
+from xml.etree.ElementTree import Element, SubElement, tostring
 
 from app.core.database import SqlDatabase
 from app.core.registry import Operation
@@ -453,6 +455,38 @@ def bridge_write_operations(db: SqlDatabase) -> dict[str, Operation]:
             ),
         )
 
+    def change_invoice_payment(**values):
+        formas_pago = Element('FormasPago')
+        for item in values['formasPagoAcumulador']:
+            SubElement(
+                formas_pago,
+                'Item',
+                CodFp=str(item['codigo']),
+                Valor=str(item['valor']),
+            )
+        valor = Decimal(str(values['valor']))
+        db.write([(
+            "EXEC dbo.sp_CambiarFormaPagoFacturaCompleto "
+            "@IDFacturaCliente=?, @IDFormaPago=?, @FormasPago=?, "
+            "@IdTurno=?, @CodFp=?, @Valor=?, @IdDocumento=?, "
+            "@IdCompania=?, @IdCentroVenta=?, @CodigoCara=?, "
+            "@IdUltimaVenta=?, @XMLConsolidador=?, @XMLFactura=?, "
+            "@Sincronizada=?, @CodigoIsla=?, @IdVenta=?, @EsUpdate=1, "
+            "@CodFpOriginal=?, @ValorReverso=?, @FormasPagoXml=?",
+            (
+                values['idFacturaCliente'], values['idFormaPago'],
+                values['formasPago'], values['idTurno'], values['codFp'],
+                valor, values['idDocumento'], values['idCompania'],
+                values['idCentroVenta'], values['codigoCara'],
+                values['idDocumento'], values['xmlConsolidador'],
+                values['xmlFactura'], int(values['sincronizada']),
+                values['codigoIsla'], values['idDocumento'],
+                values['codFpOriginal'], -valor,
+                tostring(formas_pago, encoding='unicode'),
+            ),
+        )], count_rows=False)
+        return [SqlAffectedRows(affectedRows=1)]
+
     return {
         'InsertarBolsaTurno': (BagInsert, insert_bag),
         'InsertarAuditoriaContingencia': (AuditInsert, insert_audit),
@@ -468,4 +502,5 @@ def bridge_write_operations(db: SqlDatabase) -> dict[str, Operation]:
         'EliminarPreciosProgramadosPorIsla': (IslandCodeParam, delete_prices),
         'ActualizarConfiguracionGeneralLlave': (GeneralConfigKey, update_general),
         'ActualizarFacturaClienteYFormasPago': (InvoicePaymentSimple, update_invoice_payment),
+        'CambiarFormaPagoFactura': (FlexibleParameters, change_invoice_payment),
     }

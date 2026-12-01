@@ -54,6 +54,47 @@ function Invoke-Native([string]$Executable, [string[]]$Arguments) {
     if ($LASTEXITCODE -ne 0) { throw "Falló $([IO.Path]::GetFileName($Executable)) (código $LASTEXITCODE)." }
 }
 
+function Get-SqlServerOdbcDriver {
+    $registry = 'HKLM:\SOFTWARE\ODBC\ODBCINST.INI\ODBC Drivers'
+    $installed = Get-ItemProperty -LiteralPath $registry -ErrorAction SilentlyContinue
+    if (!$installed) { return $null }
+    foreach ($name in @(
+        'ODBC Driver 18 for SQL Server',
+        'ODBC Driver 17 for SQL Server',
+        'ODBC Driver 13.1 for SQL Server',
+        'ODBC Driver 13 for SQL Server',
+        'SQL Server Native Client 11.0',
+        'SQL Server'
+    )) {
+        $property = $installed.PSObject.Properties[$name]
+        if ($null -ne $property -and $property.Value) {
+            return $name
+        }
+    }
+    return $null
+}
+
+function Ensure-SqlServerOdbcDriver([string]$BundlePath) {
+    $driver = Get-SqlServerOdbcDriver
+    if ($driver) { return $driver }
+    $odbc = Join-Path $BundlePath 'msodbcsql.msi'
+    if (!(Test-Path -LiteralPath $odbc -PathType Leaf)) {
+        throw 'No hay un controlador ODBC compatible ni instalador embebido.'
+    }
+    $signature = Get-AuthenticodeSignature -LiteralPath $odbc
+    if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '(?:^|,\s*)O=Microsoft Corporation(?:,|$)') {
+        throw 'El instalador ODBC embebido no tiene una firma válida de Microsoft.'
+    }
+    $process = Start-Process -FilePath msiexec.exe `
+        -ArgumentList "/i `"$odbc`" /qn /norestart IACCEPTMSODBCSQLLICENSETERMS=YES" `
+        -Wait -PassThru -WindowStyle Hidden
+    if ($process.ExitCode -eq 3010) { throw 'Reinicie Windows para completar la instalación de ODBC.' }
+    if ($process.ExitCode -ne 0) { throw "Falló la instalación de ODBC ($($process.ExitCode))." }
+    $driver = Get-SqlServerOdbcDriver
+    if (!$driver) { throw 'ODBC se instaló, pero Windows no registró un driver SQL Server compatible.' }
+    return $driver
+}
+
 function Protect-Folder([string]$Path, [string]$ServiceAccess) {
     if ((Get-Item -LiteralPath $Path).Attributes -band [IO.FileAttributes]::ReparsePoint) {
         throw 'Se rechaza una ruta de instalación redirigida.'
@@ -200,8 +241,7 @@ switch ($Action) {
         Use-BundleHome
         if (!$WinSWHash) { $WinSWHash = (Get-Content -LiteralPath (Join-Path $binary 'WinSW.sha256') -Raw).Trim() }
         if ($registered) { throw 'La estación ya tiene Local API instalada.' }
-        $odbcRegistry = 'HKLM:\SOFTWARE\ODBC\ODBCINST.INI\ODBC Drivers'
-        if (!(Get-ItemPropertyValue -LiteralPath $odbcRegistry -Name 'ODBC Driver 18 for SQL Server' -ErrorAction SilentlyContinue)) { throw 'Falta ODBC Driver 18 para SQL Server.' }
+        $null = Ensure-SqlServerOdbcDriver $binary
         if (!(Test-Path -LiteralPath $python -PathType Leaf)) { throw 'Falta runtime\python.exe en la carpeta del instalador.' }
         $securityAvailable = Test-Path -LiteralPath (Join-Path $binary 'AUTOMATIZACION.security_zen') -PathType Leaf
         $winsw = Join-Path $binary 'WinSW.exe'
@@ -226,7 +266,6 @@ switch ($Action) {
             $firewallRule = Get-NetFirewallRule -Name $rule -ErrorAction SilentlyContinue
             if ($firewallRule) {
                 Set-NetFirewallRule -Name $rule -Enabled True -Profile Any
-                Set-NetFirewallPortFilter -AssociatedNetFirewallRule $firewallRule -Protocol TCP -LocalPort 8765
             } else {
                 New-NetFirewallRule -Name $rule -DisplayName 'Zencillo Local API (HTTP)' -Direction Inbound -Action Allow -Protocol TCP -LocalPort 8765 -Profile Any | Out-Null
             }
@@ -295,8 +334,7 @@ switch ($Action) {
         if (!$DnsName) { $DnsName = $Listen }
         if ($DnsName -notmatch '^[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}$') { throw 'Nombre HTTPS no válido.' }
         $devices = Get-Content -LiteralPath $DevicesFile -Raw | ConvertFrom-Json
-        $odbcRegistry = 'HKLM:\SOFTWARE\ODBC\ODBCINST.INI\ODBC Drivers'
-        if (!(Get-ItemPropertyValue -LiteralPath $odbcRegistry -Name 'ODBC Driver 18 for SQL Server' -ErrorAction SilentlyContinue)) {
+        if (!(Get-SqlServerOdbcDriver)) {
             if (!$AcceptOdbcLicense) { throw 'Confirme la licencia de Microsoft antes de instalar ODBC Driver 18.' }
             $odbc = Join-Path $Bundle 'msodbcsql.msi'
             $signature = Get-AuthenticodeSignature -LiteralPath $odbc
@@ -371,7 +409,7 @@ switch ($Action) {
         $moved = @()
         $activated = @()
         try {
-            foreach ($part in @('runtime','importer',"$service.exe")) {
+            foreach ($part in @('runtime',"$service.exe")) {
                 Move-Item -LiteralPath (Join-Path $binary $part) -Destination $backup
                 $moved += $part
                 Move-Item -LiteralPath (Join-Path $staged $part) -Destination $binary

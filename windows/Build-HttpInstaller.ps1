@@ -10,7 +10,7 @@ $source = Join-Path $base 'extraido-fase12-r1'
 $wheelhouse = Join-Path $base 'wheels'
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $stage = Join-Path $base "stage-http-$stamp"
-$finalDestination = Join-Path $project 'dist\ZencilloLocalApi'
+$finalDestination = Join-Path $project 'dist\ZencilloLocalApiInstaller.exe'
 $destination = Join-Path $base "package-http-$stamp"
 $embeddedPython = Join-Path $base "python-embed-x64-$stamp.zip"
 
@@ -52,6 +52,11 @@ $winsw = Join-Path $source 'WinSW.exe'
     -OdbcMsi (Join-Path $source 'msodbcsql.msi') `
     -BuildPython $python
 
+# El instalador HTTP actual lee AUTOMATIZACION.security_zen directamente.
+# No distribuye el importador legado ni lanzadores auxiliares visibles.
+Remove-Item -LiteralPath (Join-Path $destination 'importer') -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath (Join-Path $destination 'Administrador Local API.cmd') -Force -ErrorAction SilentlyContinue
+
 $guiBuild = Join-Path $project "build\installer-gui-$stamp"
 $guiSpec = Join-Path $project "build\installer-gui-spec-$stamp"
 $guiDist = Join-Path $project "build\installer-gui-dist-$stamp"
@@ -61,16 +66,6 @@ $appLogo = Join-Path $capturador 'assets\images\logo.png'
 if (!(Test-Path -LiteralPath $appIcon) -or !(Test-Path -LiteralPath $appLogo)) {
     throw 'No se encontraron el icono y logo de Capturador.'
 }
-& $python -m PyInstaller --noconfirm --clean --onefile --windowed --uac-admin `
-    --name ZencilloLocalApiInstaller --icon $appIcon `
-    --add-data "$appIcon;assets" --add-data "$appLogo;assets" `
-    --distpath $guiDist `
-    --workpath $guiBuild --specpath $guiSpec `
-    (Join-Path $project 'app\installer_gui.py')
-if ($LASTEXITCODE -ne 0) { throw 'No se pudo compilar ZencilloLocalApiInstaller.exe.' }
-Copy-Item -LiteralPath (Join-Path $guiDist 'ZencilloLocalApiInstaller.exe') -Destination $destination -Force
-Remove-Item -LiteralPath (Join-Path $destination 'Administrador Local API.cmd') -Force -ErrorAction SilentlyContinue
-
 $entries = @(Get-ChildItem -LiteralPath $destination -Recurse -File -Force |
     Where-Object Name -ne 'bundle-manifest.json' |
     Sort-Object FullName | ForEach-Object {
@@ -79,19 +74,17 @@ $entries = @(Get-ChildItem -LiteralPath $destination -Recurse -File -Force |
 [ordered]@{format=1;files=$entries} | ConvertTo-Json -Depth 5 |
     Set-Content -LiteralPath (Join-Path $destination 'bundle-manifest.json') -Encoding UTF8
 
-# Publica siempre una sola carpeta fija y conserva el archivo externo existente.
-if (Test-Path -LiteralPath $finalDestination) {
-    $previousDestination = Join-Path $base "previous-package-$stamp"
-    Move-Item -LiteralPath $finalDestination -Destination $previousDestination
-    Move-Item -LiteralPath $destination -Destination $finalDestination
-    $previousSecurityZen = Join-Path $previousDestination 'AUTOMATIZACION.security_zen'
-    if (Test-Path -LiteralPath $previousSecurityZen -PathType Leaf) {
-        Copy-Item -LiteralPath $previousSecurityZen -Destination $finalDestination -Force
-    }
-} else {
-    Move-Item -LiteralPath $destination -Destination $finalDestination
-}
+& $python -m PyInstaller --noconfirm --clean --onefile --windowed --uac-admin `
+    --name ZencilloLocalApiInstaller --icon $appIcon `
+    --add-data "$appIcon;assets" --add-data "$appLogo;assets" `
+    --add-data "$destination;bundle" `
+    --distpath $guiDist `
+    --workpath $guiBuild --specpath $guiSpec `
+    (Join-Path $project 'app\installer_gui.py')
+if ($LASTEXITCODE -ne 0) { throw 'No se pudo compilar ZencilloLocalApiInstaller.exe.' }
+Copy-Item -LiteralPath (Join-Path $guiDist 'ZencilloLocalApiInstaller.exe') `
+    -Destination $finalDestination -Force
 
 Write-Host "Versión Local API: $version"
-Write-Host "Paquete creado: $finalDestination"
-Write-Host "Ejecute: $finalDestination\ZencilloLocalApiInstaller.exe"
+Write-Host "Instalador único creado: $finalDestination"
+Write-Host "Ejecute: $finalDestination"

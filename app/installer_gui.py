@@ -5,6 +5,7 @@ import subprocess
 import sys
 import os
 import re
+import shutil
 import urllib.error
 import urllib.request
 import winreg
@@ -20,6 +21,7 @@ from PySide6.QtWidgets import (
 
 SERVICE = "ZencilloLocalApi"
 PORT = 8765
+INSTALL_ROOT = Path(r"C:\ZencilloSQL\ZencilloLocalApi")
 
 
 def hidden_process_options() -> dict:
@@ -34,13 +36,20 @@ def hidden_process_options() -> dict:
 
 
 def bundle_root() -> Path:
-    """The GUI is executed beside the Windows installer scripts."""
+    """Return the bundle embedded in the one-file installer."""
     if root := os.environ.get("ZENCILLO_LOCAL_API_ROOT"):
         return Path(root)
+    embedded = Path(getattr(sys, "_MEIPASS", "")) / "bundle"
+    if embedded.is_dir():
+        return embedded
     current = Path.cwd()
     if (current / "Manage-StationService.ps1").is_file():
         return current
     return Path(sys.argv[0]).resolve().parent
+
+
+def installer_root() -> Path:
+    return Path(sys.executable if getattr(sys, "frozen", False) else sys.argv[0]).resolve().parent
 
 
 def resource(name: str) -> Path:
@@ -52,6 +61,7 @@ class InstallerWindow(QWidget):
     def __init__(self) -> None:
         super().__init__()
         self.root = bundle_root()
+        self.installer_root = installer_root()
         self.setWindowTitle("Zencillo Local API")
         self.setWindowIcon(QIcon(str(resource("app_icon.ico"))))
         self.setMinimumWidth(520)
@@ -146,7 +156,7 @@ class InstallerWindow(QWidget):
     def refresh(self) -> None:
         state = self.service_state()
         service_root = self.installed_root()
-        configured = ((service_root or self.root) / "AUTOMATIZACION.security_zen").is_file()
+        configured = ((service_root or self.installer_root) / "AUTOMATIZACION.security_zen").is_file()
         version = self.api_version()
         self.installation.setText("Instalado" if state else "No instalado")
         self.state.setText("En ejecución" if state == "RUNNING" else (state or "No instalado"))
@@ -166,6 +176,25 @@ class InstallerWindow(QWidget):
     def run_action(self, action: str) -> None:
         if action == "SetupSimple" and self.service_state() is not None:
             action = "Update"
+        self.message.setText("Preparando instalación...")
+        QApplication.processEvents()
+        service_root = self.installed_root()
+        bundle = self.root
+        if action == "SetupSimple":
+            INSTALL_ROOT.mkdir(parents=True, exist_ok=True)
+            shutil.copytree(bundle, INSTALL_ROOT, dirs_exist_ok=True)
+            external_security = self.installer_root / "AUTOMATIZACION.security_zen"
+            installed_security = INSTALL_ROOT / external_security.name
+            if (external_security.is_file() and
+                    external_security.resolve() != installed_security.resolve()):
+                shutil.copy2(external_security, installed_security)
+            action_root = INSTALL_ROOT
+            bundle = INSTALL_ROOT
+        else:
+            action_root = service_root or INSTALL_ROOT
+        # El administrador pertenece al paquete embebido. No debe buscarse en
+        # la instalación previa, porque esa carpeta puede ser antigua,
+        # incompleta o haber sido movida por el técnico.
         script = self.root / "Manage-StationService.ps1"
         if not script.is_file():
             QMessageBox.critical(self, "Zencillo Local API", "No se encontró el administrador del servicio.")
@@ -175,9 +204,9 @@ class InstallerWindow(QWidget):
         ) != QMessageBox.StandardButton.Yes:
             return
         command = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script),
-            "-Action", action, "-Bundle", str(self.root), "-Apply",
+            "-Action", action, "-Bundle", str(bundle), "-Apply",
         ]
-        self.message.setText("Ejecutando acción...")
+        self.message.setText("Instalando servicio...")
         QApplication.processEvents()
         try:
             result = subprocess.run(

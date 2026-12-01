@@ -166,14 +166,15 @@ def test_license_bootstrap_precedes_license_authenticated_token():
         ]
         cursor.fetchall.return_value = [
             (900716, 1, 1, "license-user", "license-password"),
+            (900716, 2, 2, "second-license-user", "second-license-password"),
         ]
         token_without_device_secret = client.post(
             "/v1/auth/token",
             json={
                 "device_id": "allowed",
                 "licenseCompany": "900716",
-                "licenseUser": "license-user",
-                "licensePassword": "license-password",
+                "licenseUser": "second-license-user",
+                "licensePassword": "second-license-password",
             },
         )
         assert token_without_device_secret.status_code == 200

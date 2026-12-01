@@ -128,19 +128,33 @@ def test_rejects_bad_key_tag_purpose_binding_version_and_plaintext(profiles, rsa
 
 def test_optional_sql_login_validates_fixed_target_and_sanitizes_errors(profiles, rsa_keys):
     settings, connect = profiles
-    settings = replace(settings, sql_login_required=True)
+    settings = replace(
+        settings,
+        sql_login_required=True,
+        devices={
+            **settings.devices,
+            "sql": Device(
+                station=settings.station,
+                secret_hash=hash_secret("unused-sql-device-secret"),
+                operations={OPERATION},
+            ),
+        },
+    )
     with TestClient(create_app(settings, connect=connect)) as client:
         extras = {"sqlUser":"operator", "sqlPassword":"synthetic"}
-        response, secret, _ = login(client, rsa_keys[0], **extras)
+        box, secret = request(rsa_keys[0], "current", "login", client.get("/v1/auth/challenge").json()["data"]["challenge"], extras)
+        response = client.post("/v1/auth/token", json=box)
         assert unpack(response, secret)["success"]
         provided = connect.call_args.args[0]
         assert "tcp:fixture.local,1433" in provided and "DATABASE={Station}" in provided
         connect.side_effect = pyodbc.Error("28000", "driver detail secret")
-        response, _, _ = login(client, rsa_keys[0], **extras)
+        box, _ = request(rsa_keys[0], "current", "login", client.get("/v1/auth/challenge").json()["data"]["challenge"], extras)
+        response = client.post("/v1/auth/token", json=box)
         assert response.status_code == 401 and response.json()["error"]["code"] == "SQL_LOGIN_REJECTED"
         assert "driver detail" not in response.text
         connect.side_effect = pyodbc.Error("08001", "driver detail secret")
-        response, _, _ = login(client, rsa_keys[0], **extras)
+        box, _ = request(rsa_keys[0], "current", "login", client.get("/v1/auth/challenge").json()["data"]["challenge"], extras)
+        response = client.post("/v1/auth/token", json=box)
         assert response.status_code == 503 and response.json()["error"]["code"] == "SQL_UNAVAILABLE"
 
 

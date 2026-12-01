@@ -35,11 +35,11 @@ def _connection(version: int):
 
 def test_lower_version_runs_all_scripts_then_updates_shared_version(tmp_path, monkeypatch):
     _files(tmp_path, monkeypatch)
-    connection, cursor = _connection(installer.BUNDLE_SQL_VERSION - 1)
+    connection, cursor = _connection(309)
 
     result = installer.validate_migrations(
         connect=MagicMock(return_value=connection), connection_string="fixture", timeout=5,
-        target_version=installer.BUNDLE_SQL_VERSION,
+        target_version=310,
     )
     assert result.updated and result.executedFiles == 2
     statements = [call.args[0] for call in cursor.execute.call_args_list]
@@ -49,14 +49,14 @@ def test_lower_version_runs_all_scripts_then_updates_shared_version(tmp_path, mo
     connection.commit.assert_called_once()
     connection.rollback.assert_not_called()
 
-@pytest.mark.parametrize("version", [installer.BUNDLE_SQL_VERSION, installer.BUNDLE_SQL_VERSION + 1])
+@pytest.mark.parametrize("version", [310, 311])
 def test_current_or_newer_version_skips_all_scripts(tmp_path, monkeypatch, version):
     _files(tmp_path, monkeypatch)
     connection, cursor = _connection(version)
 
     result = installer.validate_migrations(
         connect=MagicMock(return_value=connection), connection_string="fixture", timeout=5,
-        target_version=installer.BUNDLE_SQL_VERSION,
+        target_version=310,
     )
     assert not result.updated and result.executedFiles == 0
     statements = [call.args[0] for call in cursor.execute.call_args_list]
@@ -67,7 +67,7 @@ def test_current_or_newer_version_skips_all_scripts(tmp_path, monkeypatch, versi
 
 def test_migration_failure_rolls_back_and_does_not_update_version(tmp_path, monkeypatch):
     _files(tmp_path, monkeypatch)
-    connection, cursor = _connection(installer.BUNDLE_SQL_VERSION - 1)
+    connection, cursor = _connection(309)
 
     def fail(sql, *_):
         if "CREATE OR ALTER PROCEDURE dbo.SP_One" in sql:
@@ -77,7 +77,7 @@ def test_migration_failure_rolls_back_and_does_not_update_version(tmp_path, monk
     with pytest.raises(installer.ProcedureInstallError):
         installer.validate_migrations(
             connect=MagicMock(return_value=connection), connection_string="fixture", timeout=5,
-            target_version=installer.BUNDLE_SQL_VERSION,
+            target_version=310,
         )
     connection.rollback.assert_called_once()
     assert not any("UPDATE dbo.ConfiguracionCapturador" in call.args[0]
@@ -86,7 +86,7 @@ def test_migration_failure_rolls_back_and_does_not_update_version(tmp_path, monk
 
 def test_migration_odbc_failure_reports_safe_native_detail(tmp_path, monkeypatch):
     _files(tmp_path, monkeypatch)
-    connection, cursor = _connection(installer.BUNDLE_SQL_VERSION - 1)
+    connection, cursor = _connection(309)
 
     def fail(sql, *_):
         if "CREATE OR ALTER PROCEDURE dbo.SP_One" in sql:
@@ -98,7 +98,7 @@ def test_migration_odbc_failure_reports_safe_native_detail(tmp_path, monkeypatch
     with pytest.raises(installer.ProcedureInstallError) as captured:
         installer.validate_migrations(
             connect=MagicMock(return_value=connection), connection_string="fixture", timeout=5,
-            target_version=installer.BUNDLE_SQL_VERSION,
+            target_version=310,
         )
 
     message = str(captured.value)
@@ -111,22 +111,24 @@ def test_migration_odbc_failure_reports_safe_native_detail(tmp_path, monkeypatch
 def test_missing_capturador_script_requires_backend_update(tmp_path, monkeypatch):
     _files(tmp_path, monkeypatch)
     monkeypatch.setattr(installer, "MIGRATION_FILES", ("absent.sql",))
-    connection, _ = _connection(installer.BUNDLE_SQL_VERSION - 1)
+    connection, _ = _connection(309)
 
     with pytest.raises(installer.ProcedureInstallError, match="backend debe actualizarse"):
         installer.validate_migrations(
             connect=MagicMock(return_value=connection), connection_string="fixture", timeout=5,
-            target_version=installer.BUNDLE_SQL_VERSION,
+            target_version=310,
         )
     connection.rollback.assert_called_once()
 
 
-def test_backend_rejects_requested_version_not_included(tmp_path, monkeypatch):
+def test_higher_requested_version_runs_complete_available_bundle(tmp_path, monkeypatch):
     _files(tmp_path, monkeypatch)
-    connection, _ = _connection(installer.BUNDLE_SQL_VERSION - 1)
-    with pytest.raises(installer.ProcedureInstallError, match="backend debe actualizarse"):
-        installer.validate_migrations(
-            connect=MagicMock(return_value=connection), connection_string="fixture", timeout=5,
-            target_version=installer.BUNDLE_SQL_VERSION + 1,
-        )
-    connection.rollback.assert_called_once()
+    connection, cursor = _connection(309)
+    result = installer.validate_migrations(
+        connect=MagicMock(return_value=connection), connection_string="fixture", timeout=5,
+        target_version=310,
+    )
+    assert result.updated and result.targetVersion == 310
+    assert any("UPDATE dbo.ConfiguracionCapturador" in call.args[0]
+               for call in cursor.execute.call_args_list)
+    connection.commit.assert_called_once()

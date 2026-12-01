@@ -1,3 +1,4 @@
+from datetime import datetime
 from decimal import Decimal
 from importlib.resources import files
 
@@ -13,6 +14,12 @@ def load_price_queries():
     queries = files(__package__).joinpath("queries")
     return tuple(queries.joinpath(name).read_text(encoding="utf8")
                  for name in ("scheduled_prices.sql", "manual_price_history.sql"))
+
+
+def _sql_datetime(value):
+    if isinstance(value, str):
+        return datetime.fromisoformat(value)
+    return value
 
 
 class ManualHistoryFilter(StrictModel):
@@ -71,7 +78,13 @@ def price_operations(db: SqlDatabase) -> dict[str, Operation]:
     schedule, history = load_price_queries()
 
     def scheduled(*, fecha, aplicado, horaInicio, horaFin, codigoIsla):
-        return db.read(schedule, ScheduledPrice, parameters=(fecha, aplicado, horaInicio, horaFin, codigoIsla))
+        return db.read(
+            schedule,
+            ScheduledPrice,
+            parameters=(
+                _sql_datetime(fecha), aplicado, horaInicio, horaFin, codigoIsla,
+            ),
+        )
 
     def manual(*, codigoIsla):
         return db.read(history, ManualPrice, parameters=(codigoIsla,))

@@ -468,7 +468,7 @@ FROM dbo.ConfiguracionCapturador;
 """
 
 
-def _local_cloud_identity(db: SqlDatabase) -> CloudLicenseBootstrap:
+def _local_cloud_identities(db: SqlDatabase) -> list[CloudLicenseBootstrap]:
     rows = db.read(
         _BOOTSTRAP_CLOUD_LICENSE_SQL,
         CloudLicenseBootstrap,
@@ -483,17 +483,25 @@ def _local_cloud_identity(db: SqlDatabase) -> CloudLicenseBootstrap:
             409, "CLOUD_LICENSE_UNAVAILABLE",
             "Licencia Cloud no disponible en la configuración local",
         )
-    return available[0]
+    return available
+
+
+def _local_cloud_identity(db: SqlDatabase) -> CloudLicenseBootstrap:
+    return _local_cloud_identities(db)[0]
 
 
 def authenticate_cloud_license(db: SqlDatabase, company: int, user: str,
                                password: str) -> str:
     del company
-    row = _local_cloud_identity(db)
-    if (not hmac.compare_digest(row.UsuarioLicencia, user) or
-            not hmac.compare_digest(row.ContrasenaLicencia, password)):
+    matched = None
+    for row in _local_cloud_identities(db):
+        user_matches = hmac.compare_digest(row.UsuarioLicencia, user)
+        password_matches = hmac.compare_digest(row.ContrasenaLicencia, password)
+        if user_matches and password_matches:
+            matched = row
+    if matched is None:
         raise ApiError(401, "LICENSE_LOGIN_REJECTED", "Credenciales de licenciamiento inválidas")
-    return f"{row.IdCompania}/{row.IdCentroVenta}/{row.CodigoIsla}"
+    return f"{matched.IdCompania}/{matched.IdCentroVenta}/{matched.CodigoIsla}"
 
 
 def load_cloud_license(db: SqlDatabase, station: str) -> tuple[int, CloudLicense]:

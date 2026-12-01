@@ -40,37 +40,6 @@ def error_response(status: int, code: str, message: str):
     )
 
 
-def _demo_payment_operations(settings: Settings):
-    if not settings.demo_cloud_refresh or not settings.connection_string:
-        return {}
-    import os
-    from pathlib import Path
-
-    import pyodbc
-    try:
-        from tools.payment_lab.attempts import PaymentAttempts
-        from tools.payment_lab.operations import payment_operations
-    except ModuleNotFoundError:
-        # El paquete de estación no incluye tools/; el lab de pagos queda fuera del servicio instalado.
-        return {}
-
-    ledger = Path(os.environ.get('ZENC_PAYMENT_ATTEMPTS', 'payment-attempts'))
-    if not ledger.is_absolute():
-        ledger = Path.cwd() / ledger
-    initialize = not (ledger / 'attempts.sqlite3').exists()
-    attempts = PaymentAttempts(ledger, initialize=initialize)
-    attempts.recover()
-
-    def sql_connect(*, autocommit=False):
-        return pyodbc.connect(
-            settings.connection_string,
-            timeout=settings.sql_timeout,
-            autocommit=autocommit,
-        )
-
-    return payment_operations(sql_connect, attempts)
-
-
 def registered_operations(settings: Settings, connect=None):
     database = SqlDatabase(settings, connect)
     articles = ArticleRepository(database)
@@ -105,7 +74,6 @@ def registered_operations(settings: Settings, connect=None):
         **(laboratory_price_write_operations(database) if demo else {}),
         **(bridge_read_operations(database) if demo else {}),
         **(bridge_write_operations(database) if demo else {}),
-        **(_demo_payment_operations(settings) if demo else {}),
         **client_operations(database),
         **client_write_operations(database),
     }

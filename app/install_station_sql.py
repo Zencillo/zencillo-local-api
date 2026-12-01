@@ -11,6 +11,14 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 from app.core.windows_credentials import read, save
 
 MAX_PAYLOAD = 8192
+SQL_SERVER_ODBC_DRIVERS = (
+    "ODBC Driver 18 for SQL Server",
+    "ODBC Driver 17 for SQL Server",
+    "ODBC Driver 13.1 for SQL Server",
+    "ODBC Driver 13 for SQL Server",
+    "SQL Server Native Client 11.0",
+    "SQL Server",
+)
 
 
 class StationSqlProfile(BaseModel):
@@ -28,7 +36,20 @@ def target(station):
     return f"ZencilloLocalApi/StationSQL/{station}"
 
 
-def connection_string(profile, *, allow_sa=False, trust_server_certificate=False):
+def sql_server_odbc_driver(drivers=None):
+    installed = list(pyodbc.drivers() if drivers is None else drivers)
+    by_name = {name.casefold(): name for name in installed}
+    for preferred in SQL_SERVER_ODBC_DRIVERS:
+        if driver := by_name.get(preferred.casefold()):
+            return driver
+    compatible = [name for name in installed if "sql server" in name.casefold()]
+    if compatible:
+        return compatible[-1]
+    raise ValueError("No hay un controlador ODBC compatible con SQL Server instalado.")
+
+
+def connection_string(profile, *, allow_sa=False, trust_server_certificate=False,
+                      driver=None):
     if profile.user.casefold() == "sa" and not allow_sa:
         raise ValueError("Provision a restricted SQL account for the station.")
     password = profile.password.get_secret_value()
@@ -43,7 +64,7 @@ def connection_string(profile, *, allow_sa=False, trust_server_certificate=False
     endpoint = (f"{profile.server},{profile.port}" if profile.port is not None
                 else f"{profile.server}\\{profile.instance}")
     options = {
-        "DRIVER": "ODBC Driver 18 for SQL Server",
+        "DRIVER": driver or sql_server_odbc_driver(),
         "SERVER": f"tcp:{endpoint}",
         "DATABASE": profile.database, "UID": profile.user, "PWD": password,
         "Encrypt": "yes",

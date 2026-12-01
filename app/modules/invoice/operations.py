@@ -1,3 +1,4 @@
+from datetime import datetime
 from functools import cache
 from importlib.resources import files
 from typing import Annotated
@@ -8,6 +9,12 @@ from app.core.database import SqlDatabase
 from app.core.registry import Operation
 from app.schemas import NoParameters, SqlScalar, StrictModel
 from app.modules.article.operations import SqlAffectedRows
+
+
+def _sql_datetime(value):
+    if isinstance(value, str):
+        return datetime.fromisoformat(value)
+    return value
 
 
 class InvoiceIds(StrictModel):
@@ -456,6 +463,12 @@ def invoice_operations(db: SqlDatabase) -> dict[str, Operation]:
         return [SqlAffectedRows(affectedRows=count)]
 
     def save_resolution(**values):
+        values['fechaAsignacionResolucion'] = _sql_datetime(
+            values.get('fechaAsignacionResolucion')
+        )
+        values['fechaExpiracionResolucion'] = _sql_datetime(
+            values.get('fechaExpiracionResolucion')
+        )
         keys = ('idCompania', 'idResolucion', 'idCentroVenta', 'idPuntoVenta', 'idListaTipoResolucion', 'numeroInicial', 'numeroFinal', 'fechaAsignacionResolucion', 'numeroResolucion', 'prefijoFacturacion', 'estadoResolucion', 'fechaExpiracionResolucion', 'ultimoNumeroAsignado', 'leyenda1', 'leyenda2', 'leyenda3', 'diasParaVencimiento', 'alertaCantidad', 'divisionNegocio', 'codigoComprobante', 'claveTecnica')
         count = db.write([
             (invoice_operation_sql('upsert_resolution.sql'), tuple(values[key] for key in keys)),
@@ -494,6 +507,7 @@ def invoice_operations(db: SqlDatabase) -> dict[str, Operation]:
                        parameters=(idFacturaCliente, *invoice_station()))
 
     def insert_credit_note(*, idFacturaCliente, prefijo, numeroNotaCredito, numeroAutorizacion, fecha):
+        fecha = _sql_datetime(fecha)
         count = db.write([(invoice_operation_sql('insert_credit_note.sql'),
                           (prefijo, numeroNotaCredito, numeroAutorizacion, fecha,
                            idFacturaCliente, *invoice_station()))], count_rows=True)
@@ -591,6 +605,8 @@ def invoice_operations(db: SqlDatabase) -> dict[str, Operation]:
 
     def external_authorization_insert(**values):
         _, company, center, island = invoice_station()
+        values['fechaEjecucion'] = _sql_datetime(values.get('fechaEjecucion'))
+        values['fechaInsercion'] = _sql_datetime(values.get('fechaInsercion'))
         keys = ('idCompania', 'informacion', 'process', 'mensaje', 'fechaEjecucion',
                 'fechaInsercion', 'autorizado', 'cara')
         count = db.write([(invoice_operation_sql('external_authorization_insert.sql'),
@@ -624,6 +640,7 @@ def invoice_operations(db: SqlDatabase) -> dict[str, Operation]:
                         result_model=SqlRow)
 
     def delivery_create(**values):
+        values['fecha'] = _sql_datetime(values.get('fecha'))
         keys = ('numeroActaEntrega', 'identificacion', 'nombreCliente',
                 'totalRedimido', 'fecha', 'idTurno', 'detalles')
         return db.write([(invoice_operation_sql('delivery_insert.sql'),
@@ -692,6 +709,7 @@ def invoice_operations(db: SqlDatabase) -> dict[str, Operation]:
         return station_flexible_write('invoice_rd.sql', keys, **values)
 
     def insert_voided_payment(**values):
+        values['fechaTransaccion'] = _sql_datetime(values.get('fechaTransaccion'))
         keys = ('idVenta','idTurno','identificacionRed','codigoRespuestaActor',
                 'mensajeRespuesta','secuencialTransaccion','numeroLote','horaTransaccion',
                 'fechaTransaccion','numeroAutorizacion','tid','mid','valorInteres',

@@ -230,7 +230,19 @@ try {
     if (!$HostConfirmed -and [System.Windows.Forms.MessageBox]::Show($summary,'Confirmar equipo','YesNo') -ne 'Yes') { exit 0 }
     Require-Administrator
     $options.AcceptOdbcLicense = $false
-    $isInstalled = Get-ItemPropertyValue -LiteralPath 'HKLM:\SOFTWARE\ODBC\ODBCINST.INI\ODBC Drivers' -Name 'ODBC Driver 18 for SQL Server' -ErrorAction SilentlyContinue
+    $odbcRegistry = 'HKLM:\SOFTWARE\ODBC\ODBCINST.INI\ODBC Drivers'
+    $installedOdbc = Get-ItemProperty -LiteralPath $odbcRegistry -ErrorAction SilentlyContinue
+    $isInstalled = @(
+        'ODBC Driver 18 for SQL Server',
+        'ODBC Driver 17 for SQL Server',
+        'ODBC Driver 13.1 for SQL Server',
+        'ODBC Driver 13 for SQL Server',
+        'SQL Server Native Client 11.0',
+        'SQL Server'
+    ) | Where-Object {
+        $property = if ($installedOdbc) { $installedOdbc.PSObject.Properties[$_] } else { $null }
+        $null -ne $property -and $property.Value
+    } | Select-Object -First 1
     if (!$isInstalled) {
         $options.AcceptOdbcLicense = [System.Windows.Forms.MessageBox]::Show(
             'Para continuar debe aceptar los términos de Microsoft ODBC Driver 18. Consulte los términos aprobados por su organización.',

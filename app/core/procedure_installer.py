@@ -22,9 +22,6 @@ MODULE_ORDER = (
     "article", "price", "client", "dispatch", "license", "shift", "invoice", "bridge",
 )
 VERSION_KEY = "SQL_MANAG_VERSION_CONFIG_PRO"
-# Versión compartida con Capturador. La 308 identifica el paquete de
-# procedimientos Local API incluido; no añade otro asset SQL de Capturador.
-BUNDLE_SQL_VERSION = 308
 MIGRATION_FILES = (
     "00_SP_EJECUTAR_MIGRACIONES_BATCH.sql", "01_Estructura_Parte_1.sql",
     "02_Estructura_Parte_2.sql", "03_Estructura_Parte_3.sql",
@@ -178,21 +175,23 @@ ELSE
 def validate_migrations(*, connect, connection_string: str, timeout: int,
                         target_version: int) -> MigrationResult:
     """Validate the version received from Capturador and migrate if required."""
+    migration_timeout = max(timeout, 300)
     connection = None
     cursor = None
     current = "-"
     try:
-        connection = connect(connection_string, timeout=timeout, autocommit=False)
-        connection.timeout = timeout
+        connection = connect(
+            connection_string,
+            timeout=migration_timeout,
+            autocommit=False,
+        )
+        connection.timeout = migration_timeout
         cursor = connection.cursor()
-        _lock(cursor, timeout)
+        _lock(cursor, migration_timeout)
         database_version = _database_version(cursor)
         if target_version <= database_version:
             connection.rollback()
             return MigrationResult(database_version, target_version, False, 0)
-        if target_version != BUNDLE_SQL_VERSION:
-            raise ProcedureInstallError("El backend debe actualizarse: no dispone de esa versión SQL.")
-
         scripts = migration_files()
         procedures = procedure_files()
         for path in [*scripts, *procedures]:
