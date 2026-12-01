@@ -1,6 +1,1 @@
-SELECT
-      IdConfiguracionRD,
-      IdConfiguracionPOS,
-      CodigoComprobanteFacAutomatica,
-      VentaTodosLosPos
-    FROM ConfiguracionRD
+EXEC dbo.SP_Lic_RdConfiguration;

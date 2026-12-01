@@ -1,4 +1,9 @@
-UPDATE AE SET Process = ?, Mensaje = ?, Autorizado = ?
-FROM dbo.AutorizacionExterna AE
-WHERE AE.IdAutorizacion = ? AND ? IS NOT NULL AND AE.IdCompania = ?
-  AND ? IS NOT NULL AND ? IS NOT NULL;
+EXEC dbo.SP_Inv_ExternalAuthorizationUpdate
+    @p1 = ?,
+    @p2 = ?,
+    @p3 = ?,
+    @p4 = ?,
+    @p5 = ?,
+    @p6 = ?,
+    @p7 = ?,
+    @p8 = ?;

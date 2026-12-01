@@ -1,50 +1,56 @@
-"""Run one HTTPS instance from station files protected by the Windows installer."""
+"""Run the station HTTP API from AUTOMATIZACION.security_zen."""
 import argparse
 from importlib.metadata import version
-import ipaddress
-import json
 import logging
 from pathlib import Path
-import ssl
+import secrets
 
 import uvicorn
 
 from app.config import Device, Settings
+from app.core.security import hash_secret
 from app.core.machine_secret import read
 from app.main import create_app
 
 
 def build(config_file: Path):
-    values = json.loads(config_file.read_text(encoding="utf-8-sig"))
     root = config_file.parent
-    address = ipaddress.ip_address(values["listen"])
-    if address.version != 4 or address.is_unspecified or address.is_multicast or not address.is_private:
-        raise ValueError("Se requiere una IPv4 privada explícita.")
-    port = values["port"]
-    if not isinstance(port, int) or isinstance(port, bool) or not 1 <= port <= 65535:
-        raise ValueError("Puerto HTTPS inválido.")
-    cert, key = root / "server-chain.pem", root / "server-key.pem"
-    ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER).load_cert_chain(cert, key)
     from app.core.security_zen import load_station_profile
     from app.install_station_sql import connection_string
-    profile = load_station_profile(root, values["station"], values.get("sql_port"))
-    sql_connection = None if profile is None else connection_string(profile)
-    encrypted = values.get("encrypt_operations", False)
-    sql_login = values.get("sql_login_required", False)
-    if type(encrypted) is not bool or type(sql_login) is not bool:
-        raise ValueError("Modo de autenticación inválido.")
+    # HTTP portable: AUTOMATIZACION.security_zen junto al servicio. Lab permite sa + TrustServerCertificate.
+    profile = load_station_profile(
+        root,
+        "1/1/1",
+        allow_sa=True,
+        trust_server_certificate=True,
+    )
+    sql_connection = None if profile is None else connection_string(
+        profile,
+        allow_sa=True,
+        trust_server_certificate=True,
+    )
     settings = Settings(
-        station=values["station"],
-        devices={device_id: Device.model_validate({**config, "station": values["station"]})
-                 for device_id, config in values["devices"].items()},
+        station="local",
+        devices={
+            "local-http": Device(
+                station="local",
+                secret_hash=hash_secret(secrets.token_urlsafe(32)),
+                operations=frozenset({"*"}),
+            ),
+            "sql": Device(
+                station="local",
+                secret_hash=hash_secret(secrets.token_urlsafe(32)),
+                operations=frozenset({"*"}),
+            ),
+        },
         jwt_key=read(root / "jwt.dpapi"),
         connection_string=sql_connection,
-        envelope_keys_path=root / "local-envelope-keys" if encrypted else None,
-        sql_login_required=sql_login,
+        sql_login_required=True,
         sql_login_profile=profile,
+        demo_cloud_refresh=True,
     )
-    application = create_app(settings)
-    return application, str(address), port, cert, key
+    application = create_app(settings, history_dir=root / "log" / "history")
+    return application, "0.0.0.0", 8765
 
 
 def main():
@@ -54,9 +60,13 @@ def main():
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     try:
-        app, address, port, cert, key = build(args.config.resolve())
+        app, address, port = build(args.config.resolve())
     except Exception as error:
-        logging.error("Configuración de estación inválida: %s", type(error).__name__)
+        logging.error(
+            "Configuración de estación inválida: %s: %s",
+            type(error).__name__,
+            error,
+        )
         return 1
     if args.check:
         if not app.state.sql_configured:
@@ -65,7 +75,7 @@ def main():
         logging.info("Configuración de estación válida. API %s.", version("zencillo-local-api"))
         return 0
     # Error responses and ODBC diagnostics are sanitized by the application.
-    uvicorn.run(app, host=address, port=port, ssl_certfile=str(cert), ssl_keyfile=str(key),
+    uvicorn.run(app, host=address, port=port,
                 access_log=False, proxy_headers=False, server_header=False,
                 timeout_graceful_shutdown=10)
     return 0

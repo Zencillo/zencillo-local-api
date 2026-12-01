@@ -1,1 +1,3 @@
-UPDATE dbo.ConfiguracionCapturador SET Valor = ? WHERE Llave = ?;
+EXEC dbo.SP_Lic_UpdateCapturerSetting
+    @p1 = ?,
+    @p2 = ?;

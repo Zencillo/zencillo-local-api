@@ -1,5 +1,2 @@
-SELECT TOP 1
-  1 AS Existe
-FROM TurnoEmpleado
-WHERE Isla = ?
-  AND Abierto = 1
+EXEC dbo.SP_Lic_OpenShift
+    @p1 = ?;

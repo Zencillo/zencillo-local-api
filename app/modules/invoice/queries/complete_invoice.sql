@@ -1,12 +1,19 @@
-IF NOT EXISTS (
-    SELECT 1 FROM dbo.ConfiguracionInicial WHERE IdCompania = ? AND IdCentroVenta = ? AND CodigoIsla = ?
-)
-BEGIN
-    RAISERROR ('Estación SQL no autorizada.', 16, 1);
-    RETURN;
-END;
-EXEC dbo.SP_GET_FACTURAS_CLIENTE_COMPLETE
-    @MinutosAntes = ?, @IdTipoDocumento = ?, @TopN = ?, @IdFacturaCliente = ?,
-    @IdsFacturaCliente = ?, @IdDocumento = ?, @IdTurno = ?, @IdentificacionCliente = ?,
-    @TipoVentaExcluido = ?, @CodigoIsla = ?, @NumeroFactura = ?, @SoloConvertidos = ?,
-    @FromFormaPago = ?, @NotaCredito = ?, @IsIdDocumento = ?;
+EXEC dbo.SP_Inv_CompleteInvoice
+    @p1 = ?,
+    @p2 = ?,
+    @p3 = ?,
+    @p4 = ?,
+    @p5 = ?,
+    @p6 = ?,
+    @p7 = ?,
+    @p8 = ?,
+    @p9 = ?,
+    @p10 = ?,
+    @p11 = ?,
+    @p12 = ?,
+    @p13 = ?,
+    @p14 = ?,
+    @p15 = ?,
+    @p16 = ?,
+    @p17 = ?,
+    @p18 = ?;

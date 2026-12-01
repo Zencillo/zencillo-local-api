@@ -53,9 +53,12 @@ def test_service_import_checks_read_access_before_writing():
     connect, store = MagicMock(), MagicMock()
     cursor = connect.return_value.cursor.return_value
     cursor.fetchone.side_effect = [("demo",), (0, 0, 0)]
+    cursor.description = (("id",),)
+    cursor.fetchall.return_value = []
     install(payload(), "123/456/1", connect, store, verify_service_access=True)
     assert cursor.execute.call_count == 6
-    assert all(call.args[0].startswith("SELECT TOP (0)") for call in cursor.execute.call_args_list[2:])
+    catalog_sql = [call.args[0] for call in cursor.execute.call_args_list[2:]]
+    assert all(sql.upper().lstrip().startswith("EXEC ") for sql in catalog_sql)
     store.assert_called_once()
 
 

@@ -5,8 +5,7 @@ from typing import Annotated
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.database import SqlDatabase
-from app.core.registry import Operation, request_actor
-from app.errors import ApiError
+from app.core.registry import Operation
 from app.schemas import NoParameters, SqlScalar, StrictModel
 from app.modules.article.operations import SqlAffectedRows
 
@@ -421,25 +420,17 @@ def invoice_operation_sql(filename: str) -> str:
 
 
 def invoice_station():
-    station, _ = request_actor.get()
-    try:
-        company, center, island = (int(part) for part in station.split('/'))
-    except ValueError:
-        raise ApiError(403, 'INVALID_STATION', 'Perfil de estación inválido') from None
-    return island, company, center, island
+    # Keep the existing stored-procedure call shape while omitting the station
+    # sentinels that were not part of Capturador's original SQL operations.
+    return None, None, None, None
 
 
 def invoice_operations(db: SqlDatabase) -> dict[str, Operation]:
     def lines(*, ids: list[int]):
-        station, _ = request_actor.get()
-        try:
-            company, center, island = (int(part) for part in station.split('/'))
-        except ValueError:
-            raise ApiError(403, 'INVALID_STATION', 'Perfil de estación inválido') from None
         if not ids:
             return []
         xml = '<Ids>' + ''.join(f'<Id>{item}</Id>' for item in ids) + '</Ids>'
-        return db.read(invoice_lines_sql(), InvoiceLine, parameters=(xml, company, center, island))
+        return db.read(invoice_lines_sql(), InvoiceLine, parameters=(xml, None, None, None))
 
     def raffle_state(*, idFacturaCliente: int):
         return db.read(
@@ -478,7 +469,7 @@ def invoice_operations(db: SqlDatabase) -> dict[str, Operation]:
         params = (company, center, island, values['nMinutosMaximo'], values['idTipoDocumento'],
                   values['topN'], values['idFacturaCliente'], csv_ids, values['idDocumento'],
                   values['idTurno'], values['identificacionCliente'], values['tipoVentaExcluido'],
-                  str(island), values['numeroFactura'], values['soloConvertidos'],
+                  values['codigoIsla'], values['numeroFactura'], values['soloConvertidos'],
                   values['fromFormaPago'], values['notaCredito'], values['isIdDocumento'])
         rows = db.read_result_sets(invoice_operation_sql('complete_invoice.sql'), params)
         return [CompleteInvoiceSets(resultSets=rows)]
@@ -593,11 +584,10 @@ def invoice_operations(db: SqlDatabase) -> dict[str, Operation]:
         return [SqlAffectedRows(affectedRows=count)]
 
     def external_authorizations(*, idCompania, caras):
-        _, company, center, island = invoice_station()
-        if idCompania != company or not caras:
+        if not caras:
             return []
         xml = '<Ids>' + ''.join(f'<Id>{value}</Id>' for value in caras) + '</Ids>'
-        return read_sql_row('external_authorizations.sql', (xml, company, center, island))
+        return read_sql_row('external_authorizations.sql', (xml, idCompania, None, None))
 
     def external_authorization_insert(**values):
         _, company, center, island = invoice_station()

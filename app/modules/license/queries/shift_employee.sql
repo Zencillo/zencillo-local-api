@@ -1,2 +1,4 @@
-SELECT Identificacion, ContrasenaEmpleado AS ClaveTurno FROM dbo.TurnoEmpleado
-WHERE IdTurno = ? AND Isla = ? AND Abierto = 1 AND Identificacion = ?;
+EXEC dbo.SP_Lic_ShiftEmployee
+    @p1 = ?,
+    @p2 = ?,
+    @p3 = ?;

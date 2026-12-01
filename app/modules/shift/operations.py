@@ -6,8 +6,7 @@ from typing import Annotated
 from pydantic import BaseModel, Field
 
 from app.core.database import SqlDatabase
-from app.core.registry import Operation, request_actor
-from app.errors import ApiError
+from app.core.registry import Operation
 from app.modules.article.operations import SqlAffectedRows
 from app.schemas import NoParameters, SqlScalar, StrictModel
 
@@ -350,26 +349,17 @@ def shift_operations(db: SqlDatabase) -> dict[str, Operation]:
                        parameters=(fecha, fecha))
 
     def open_shift_for_zeta(*, fechaZeta, isla):
-        station, _ = request_actor.get()
-        if station.rsplit('/', 1)[-1] != str(isla):
-            raise ApiError(403, 'STATION_MISMATCH', 'Isla no autorizada')
         return db.read(load_shift_query(ShiftQuery.OPEN_SHIFT_FOR_ZETA), OpenShiftForZetaRow,
                        parameters=(fechaZeta, isla))
 
     def scoped_island():
-        station, _ = request_actor.get()
-        try:
-            return int(station.rsplit('/', 1)[-1])
-        except ValueError:
-            raise ApiError(403, 'INVALID_STATION', 'Perfil de estación inválido') from None
+        return None
 
     def shift_by_id(*, idTurno):
         return db.read(load_shift_query(ShiftQuery.SHIFT_BY_ID), OpenShiftForZetaRow,
                        parameters=(idTurno, scoped_island()))
 
     def pending_sales(*, idTurno, isla):
-        if isla != scoped_island():
-            raise ApiError(403, 'STATION_MISMATCH', 'Isla no autorizada')
         return db.read(load_shift_query(ShiftQuery.PENDING_SALES), PendingSaleRow,
                        parameters=(idTurno, isla))
 
@@ -386,9 +376,9 @@ def shift_operations(db: SqlDatabase) -> dict[str, Operation]:
         return [SqlAffectedRows(affectedRows=count)]
 
     def open_shifts(*, islas):
-        marks = ", ".join("?" for _ in islas)
-        sql = load_shift_query(ShiftQuery.OPEN_SHIFTS).replace("{{ISLAS}}", marks)
-        return db.read(sql, parameters=tuple(islas))
+        # SP_Shift_OpenShifts espera CSV tipado; evita SQL dinámico en el cliente.
+        csv = ",".join(str(int(value)) for value in islas)
+        return db.read(load_shift_query(ShiftQuery.OPEN_SHIFTS), parameters=(csv,))
 
     def delete_all_presets():
         count = db.write(
@@ -442,12 +432,9 @@ class ShiftExpenseInsert(StrictModel):
     sincronizado: int = Field(ge=-2147483648, le=2147483647)
 
 
-def shift_expense_operation(db: SqlDatabase, guard: str) -> dict[str, Operation]:
+def shift_expense_operation(db: SqlDatabase) -> dict[str, Operation]:
     def insert(*, idcompania, idturno, idgastotipo, valor, descripcion, numerofactura, sincronizado):
-        station, _ = request_actor.get()
-        if station != '900716/10370/1' or idcompania != 900716:
-            raise ApiError(403, 'STATION_MISMATCH', 'Estación no autorizada para el piloto')
-        count = db.write([(guard, ()), (load_shift_query(ShiftQuery.INSERT_EXPENSE),
+        count = db.write([(load_shift_query(ShiftQuery.INSERT_EXPENSE),
                           (idcompania, idturno, idgastotipo, valor, descripcion, numerofactura, sincronizado,
                            idturno, 1))], count_rows=True)
         return [SqlAffectedRows(affectedRows=count)]
@@ -510,24 +497,13 @@ class ShiftMarkInvoicingParams(StrictModel):
     idTurno: int = Field(ge=-2147483648, le=2147483647)
 
 
-def shift_statement_operations(db: SqlDatabase, guard: str) -> dict[str, Operation]:
+def shift_statement_operations(db: SqlDatabase) -> dict[str, Operation]:
     def write(query, keys):
         def execute(**values):
-            station, _ = request_actor.get()
-            try:
-                company, center, island = (int(part) for part in station.split('/'))
-            except ValueError:
-                raise ApiError(403, 'INVALID_STATION', 'Perfil de estación inválido') from None
-            if 'isla' in values and values['isla'] != island:
-                raise ApiError(403, 'STATION_MISMATCH', 'Estación no autorizada para el piloto')
             args = tuple(values[key] for key in keys)
             if query in (ShiftQuery.CLOSE_SHIFT, ShiftQuery.DELETE_PRESETS, ShiftQuery.MARK_INVOICING):
-                args += (island,)
-            count = db.write([
-                (guard, ()),
-                (load_shift_query(ShiftQuery.STATION_SCOPE), (company, center, island)),
-                (load_shift_query(query), args),
-            ], count_rows=True)
+                args += (None,)
+            count = db.write([(load_shift_query(query), args)], count_rows=True)
             return [SqlAffectedRows(affectedRows=count)]
         return execute
 

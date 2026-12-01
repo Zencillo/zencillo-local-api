@@ -1,1 +1,1 @@
-INSERT INTO SubsidioEcuador ([IdArticulo], [SubsidioFactor], [Ano], [Mes]) VALUES (?, ?, ?, ?);
+EXEC dbo.SP_SubsidioEcuador @Operacion = N'INSERT', @IdArticulo = ?, @SubsidioFactor = ?, @Ano = ?, @Mes = ?;

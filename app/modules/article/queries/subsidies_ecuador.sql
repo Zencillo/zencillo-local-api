@@ -1,2 +1,1 @@
-SELECT TOP (1000) [IdArticulo], [SubsidioFactor], [Ano], [Mes]
-    FROM SubsidioEcuador
+EXEC dbo.SP_SubsidioEcuador @Operacion = N'LIST';

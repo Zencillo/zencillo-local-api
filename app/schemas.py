@@ -28,7 +28,7 @@ class DeviceLicenseLogin(StrictModel):
     licensePassword: SecretStr = Field(min_length=1, max_length=512)
 
 
-class SqlLogin(Login):
+class SqlLogin(StrictModel):
     sqlUser: str = Field(min_length=1, max_length=128)
     sqlPassword: SecretStr = Field(min_length=1, max_length=512)
 
@@ -36,6 +36,11 @@ class SqlLogin(Login):
 class OperationRequest(StrictModel):
     Query: str = Field(min_length=1, max_length=80)
     parameters: dict
+
+
+class CapturadorLogUpload(StrictModel):
+    path: str = Field(min_length=1, max_length=1024)
+    content: str = Field(min_length=1, max_length=8 * 1024 * 1024)
 
 
 class NoParameters(StrictModel):

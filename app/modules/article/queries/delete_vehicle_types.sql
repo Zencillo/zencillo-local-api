@@ -1,1 +1,1 @@
-DELETE FROM dbo.tipo_vehiculo;
+EXEC dbo.SP_TipoVehiculo @Operacion = N'DELETE';

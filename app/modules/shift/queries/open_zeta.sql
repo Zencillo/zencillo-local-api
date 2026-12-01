@@ -1,10 +1,14 @@
-INSERT INTO [dbo].[JornadaZeta]
-    ([Fecha],[HoraApertura],[Abierta],[SincronizoApertura],
-    [SincronizoCierre],[SincronizoLecturasIniciales],[SincronizoLecturasFinales],
-    [SincronizoTotalOperaciones],[Empleado],[ContrasenaEmpleado],
-    [ManejaConsola],[GuardaVariacion],[CodCapturadorApertura])
-    VALUES
-    (?, ?, ?, ?,
-    ?, ?, ?,
-    ?, ?, ?,
-    ?, ?, ?);
+EXEC dbo.SP_Shift_OpenZeta
+    @p1 = ?,
+    @p2 = ?,
+    @p3 = ?,
+    @p4 = ?,
+    @p5 = ?,
+    @p6 = ?,
+    @p7 = ?,
+    @p8 = ?,
+    @p9 = ?,
+    @p10 = ?,
+    @p11 = ?,
+    @p12 = ?,
+    @p13 = ?;

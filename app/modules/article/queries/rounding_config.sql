@@ -1,1 +1,1 @@
-SELECT [Documento], [Posicion], [Descripcion], [AplicaRedondeo], [FactorRedondeo] FROM [ConfiguracionRedondeo]
+EXEC dbo.SP_ConfiguracionRedondeo;

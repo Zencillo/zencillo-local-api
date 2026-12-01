@@ -1,1 +1,1 @@
-INSERT INTO dbo.tipo_vehiculo (idtipovehiculo, tipovehiculo) VALUES (?, ?);
+EXEC dbo.SP_TipoVehiculo @Operacion = N'INSERT', @idtipovehiculo = ?, @tipovehiculo = ?;

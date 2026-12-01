@@ -1,0 +1,200 @@
+{
+  "signatures": {
+    "SP_Shift_OpenShift": {
+      "@p1": "int",
+      "@p2": "int",
+      "@p3": "int",
+      "@p4": "int",
+      "@p5": "int",
+      "@p6": "bit",
+      "@p7": "varchar(50)",
+      "@p8": "bit",
+      "@p9": "bit",
+      "@p10": "int",
+      "@p11": "int",
+      "@p12": "bit",
+      "@p13": "bit",
+      "@p14": "bit",
+      "@p15": "varchar(200)",
+      "@p16": "varchar(50)",
+      "@p17": "nvarchar(max)"
+    },
+    "SP_Lic_PrintingSalePoint": {
+      "@p1": "int"
+    },
+    "SP_Inv_ExternalAuthorizationUpdate": {
+      "@p1": "int",
+      "@p2": "varchar(max)",
+      "@p3": "int",
+      "@p4": "int",
+      "@p5": "int",
+      "@p6": "int",
+      "@p7": "int",
+      "@p8": "int"
+    },
+    "SP_Shift_OpenZeta": {
+      "@p1": "int",
+      "@p2": "int",
+      "@p3": "bit",
+      "@p4": "bit",
+      "@p5": "bit",
+      "@p6": "bit",
+      "@p7": "bit",
+      "@p8": "bit",
+      "@p9": "varchar(150)",
+      "@p10": "varchar(50)",
+      "@p11": "bit",
+      "@p12": "bit",
+      "@p13": "varchar(10)"
+    },
+    "SP_Inv_CompleteInvoice": {
+      "@p1": "int",
+      "@p2": "int",
+      "@p3": "int",
+      "@p4": "int",
+      "@p5": "int",
+      "@p6": "int",
+      "@p7": "int",
+      "@p8": "nvarchar(max)",
+      "@p9": "nvarchar(100)",
+      "@p10": "int",
+      "@p11": "nvarchar(50)",
+      "@p12": "nvarchar(20)",
+      "@p13": "nvarchar(20)",
+      "@p14": "nvarchar(50)",
+      "@p15": "bit",
+      "@p16": "bit",
+      "@p17": "bit",
+      "@p18": "bit"
+    },
+    "SP_Lic_UpdateCapturerSetting": {
+      "@p1": "varchar(max)",
+      "@p2": "varchar(100)"
+    },
+    "SP_Inv_InsertPreset": {
+      "@p1": "decimal(18,7)",
+      "@p2": "int",
+      "@p3": "int",
+      "@p4": "bit",
+      "@p5": "varchar(50)",
+      "@p6": "int",
+      "@p7": "int",
+      "@p8": "int",
+      "@p9": "int",
+      "@p10": "int"
+    },
+    "SP_Shift_InvoiceCount": {
+      "@p1": "int"
+    },
+    "SP_Inv_CreditSaleXml": {
+      "@p1": "varchar(8000)",
+      "@p2": "varchar(8000)",
+      "@p3": "varchar(8000)",
+      "@p4": "int",
+      "@p5": "decimal(38,0)",
+      "@p6": "int",
+      "@p7": "int",
+      "@p8": "int"
+    },
+    "SP_Lic_CapturerAssignment": {
+      "@p1": "int",
+      "@p2": "int"
+    },
+    "SP_Shift_ShiftsByZeta": {
+      "@p1": "int",
+      "@p2": "int",
+      "@p3": "int",
+      "@p4": "int"
+    },
+    "SP_Lic_UpsertCapturerSetting": {
+      "@p1": "varchar(100)",
+      "@p2": "varchar(max)",
+      "@p3": "varchar(100)",
+      "@p4": "varchar(100)",
+      "@p5": "varchar(max)"
+    },
+    "SP_Lic_ShiftStartup": {
+      "@p1": "int"
+    },
+    "SP_Bridge_MovimientoFidelizacion": {
+      "@IdDocumento": "int",
+      "@Acumulado": "decimal(18,6)",
+      "@Redimido": "decimal(18,6)",
+      "@BalanceActual": "decimal(18,6)",
+      "@PuntosActivos": "decimal(18,6)",
+      "@IdentificacionFidelizado": "nvarchar(50)",
+      "@NombreFidelizado": "nvarchar(200)",
+      "@Mensaje": "nvarchar(500)",
+      "@Fecha": "datetime",
+      "@ValorRedimido": "decimal(18,6)",
+      "@IdTransaccion": "varchar(50)",
+      "@Estado": "nvarchar(50)",
+      "@ValorAcumulado": "decimal(18,6)",
+      "@IdTipoIdentificacion": "int",
+      "@TipoPrograma": "int",
+      "@IdTipoIdentificacionPromocion": "nvarchar(50)",
+      "@NombreClientePromocion": "nvarchar(200)",
+      "@IdentificacionPromocion": "nvarchar(50)",
+      "@IdTipoVehiculo": "nvarchar(50)"
+    },
+    "SP_Lic_RefreshPayment": {
+      "@p1": "varchar(100)",
+      "@p2": "varchar(10)"
+    },
+    "SP_Lic_DeleteCertifierSetting": {
+      "@p1": "varchar(100)"
+    },
+    "SP_Shift_InsertShiftExpense": {
+      "@p1": "int",
+      "@p2": "int",
+      "@p3": "int",
+      "@p4": "decimal(17,7)",
+      "@p5": "varchar(2000)",
+      "@p6": "varchar(20)",
+      "@p7": "bit",
+      "@p8": "int",
+      "@p9": "int"
+    },
+    "SP_Inv_SaleXml": {
+      "@p1": "varchar(8000)",
+      "@p2": "varchar(8000)",
+      "@p3": "varchar(8000)",
+      "@p4": "int",
+      "@p5": "int",
+      "@p6": "int",
+      "@p7": "int",
+      "@p8": "int"
+    },
+    "SP_Inv_LoyaltyByInvoice": {
+      "@p1": "nvarchar(max)",
+      "@p2": "int",
+      "@p3": "varchar(20)",
+      "@p4": "int",
+      "@p5": "int",
+      "@p6": "int"
+    },
+    "SP_Inv_UpdateInventory": {
+      "@p1": "int",
+      "@p2": "int",
+      "@p3": "int",
+      "@p4": "int",
+      "@p5": "int",
+      "@p6": "int",
+      "@p7": "int"
+    },
+    "SP_Inv_InsertCreditNote": {
+      "@p1": "varchar(15)",
+      "@p2": "varchar(50)",
+      "@p3": "varchar(49)",
+      "@p4": "datetime",
+      "@p5": "int",
+      "@p6": "varchar(20)",
+      "@p7": "int",
+      "@p8": "int",
+      "@p9": "int"
+    }
+  },
+  "justified_nvarchar100": {
+    "SP_Inv_CompleteInvoice.@p9": "sys.parameters.SP_GET_FACTURAS_CLIENTE_COMPLETE.@IdDocumento"
+  }
+}

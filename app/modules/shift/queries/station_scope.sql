@@ -1,5 +1,4 @@
-IF NOT EXISTS (SELECT 1 FROM dbo.ConfiguracionInicial WHERE IdCompania = ? AND IdCentroVenta = ? AND CodigoIsla = ?)
-BEGIN
-    RAISERROR ('Estación SQL no autorizada.', 16, 1);
-    RETURN;
-END;
+EXEC dbo.SP_Shift_StationScope
+    @p1 = ?,
+    @p2 = ?,
+    @p3 = ?;

@@ -51,6 +51,35 @@ def odbc_failure(error: pyodbc.Error) -> tuple[str, str, str]:
     return state, "unclassified", "-"
 
 
+def procedure_name(sql: str) -> str:
+    match = re.search(
+        r"\bEXEC(?:UTE)?\s+(?:\[?dbo\]?\.)?\[?([A-Za-z_][A-Za-z0-9_]*)\]?",
+        sql, re.IGNORECASE,
+    )
+    return match.group(1) if match else "consulta registrada"
+
+
+def safe_odbc_detail(error: pyodbc.Error) -> str:
+    detail = " ".join(str(part) for part in error.args[1:]).replace("\r", " ").replace("\n", " ")
+    detail = re.sub(
+        r"(?i)\b(?:pwd|password|contrase(?:ña|na)|uid|user(?:name)?)\s*=\s*[^;\s]+",
+        "[OCULTO]", detail,
+    )
+    return detail[:2000]
+
+
+def sql_log_detail(*, procedure: str, stage: str, state: str, category: str,
+                   native: str, error: pyodbc.Error) -> dict[str, str]:
+    return {
+        "procedure": procedure,
+        "stage": stage,
+        "sqlstate": state,
+        "category": category,
+        "native": native,
+        "detail": safe_odbc_detail(error),
+    }
+
+
 
 class SqlDatabase:
     def __init__(self, settings: Settings, connect: Callable | None = None):
@@ -115,6 +144,11 @@ class SqlDatabase:
                     ]
         except pyodbc.Error as exc:
             state, category, native = odbc_failure(exc)
+            procedure = procedure_name(sql)
+            detail = sql_log_detail(
+                procedure=procedure, stage=stage, state=state,
+                category=category, native=native, error=exc,
+            )
             request_id, operation = request_context.get()
             elapsed_ms = round((perf_counter() - started) * 1000)
             with self._lock:
@@ -127,10 +161,22 @@ class SqlDatabase:
                 elapsed_ms, active_at_start, active, category, native,
             )
             if state in {"HYT00", "HYT01", "S1T00"}:
-                raise ApiError(504, "SQL_TIMEOUT", "Tiempo de espera SQL agotado") from None
+                raise ApiError(
+                    504, "SQL_TIMEOUT",
+                    f"Tiempo de espera agotado al ejecutar {procedure}.",
+                    log_detail=detail,
+                ) from None
             if stage != "connect" and state.startswith(("22", "42")):
-                raise ApiError(502, "SQL_QUERY_FAILED", "SQL Server no pudo ejecutar la consulta") from None
-            raise ApiError(503, "SQL_UNAVAILABLE", "Consulta local no disponible") from None
+                raise ApiError(
+                    502, "SQL_QUERY_FAILED",
+                    f"Error al ejecutar el procedimiento {procedure}.",
+                    log_detail=detail,
+                ) from None
+            raise ApiError(
+                503, "SQL_UNAVAILABLE",
+                f"SQL Server no pudo ejecutar {procedure}.",
+                log_detail=detail,
+            ) from None
         except (ValueError, TypeError):
             raise ApiError(502, "SQL_RESULT_INVALID", "Formato de datos SQL inesperado") from None
         finally:
@@ -161,12 +207,25 @@ class SqlDatabase:
                             return result_sets
         except pyodbc.Error as error:
             state, category, native = odbc_failure(error)
+            procedure = procedure_name(sql)
+            detail = sql_log_detail(
+                procedure=procedure, stage="result_sets", state=state,
+                category=category, native=native, error=error,
+            )
             request_id, operation = request_context.get()
             logger.warning("ODBC result sets request_id=%s operation=%s sqlstate=%s category=%s native=%s",
                            request_id, operation, state, category, native)
             if state in {"HYT00", "HYT01", "S1T00"}:
-                raise ApiError(504, "SQL_TIMEOUT", "Tiempo de espera SQL agotado") from None
-            raise ApiError(502, "SQL_QUERY_FAILED", "SQL Server no pudo ejecutar la consulta") from None
+                raise ApiError(
+                    504, "SQL_TIMEOUT",
+                    f"Tiempo de espera agotado al ejecutar {procedure}.",
+                    log_detail=detail,
+                ) from None
+            raise ApiError(
+                502, "SQL_QUERY_FAILED",
+                f"Error al ejecutar el procedimiento {procedure}.",
+                log_detail=detail,
+            ) from None
 
     def write(self, statements: Iterable[tuple[str, tuple[Any, ...]]], *, count_rows: bool = False, result_model: type[BaseModel] | None = None):
         """Commit one registered mutation or batch using a single connection."""
@@ -177,6 +236,7 @@ class SqlDatabase:
         committing = False
         affected = None
         result = []
+        procedure = "escritura registrada"
         try:
             with closing(self.connect(connection_string, timeout=self.settings.sql_timeout, autocommit=False)) as connection:
                 try:
@@ -184,6 +244,7 @@ class SqlDatabase:
                     with closing(connection.cursor()) as cursor:
                         cursor.execute("SET XACT_ABORT ON; SET TRANSACTION ISOLATION LEVEL SERIALIZABLE;")
                         for sql, parameters in statements:
+                            procedure = procedure_name(sql)
                             dispatched = True
                             cursor.execute(sql, *parameters)
                             if count_rows:
@@ -209,9 +270,21 @@ class SqlDatabase:
                     raise
         except pyodbc.Error as error:
             state, category, native = odbc_failure(error)
+            detail = sql_log_detail(
+                procedure=procedure, stage="commit" if committing else "execute",
+                state=state, category=category, native=native, error=error,
+            )
             request_id, operation = request_context.get()
             logger.warning("ODBC write request_id=%s operation=%s sqlstate=%s category=%s native=%s",
                            request_id, operation, state, category, native)
             if committing or (dispatched and (state.startswith("08") or state in {"HYT00", "HYT01", "S1T00"})):
-                raise ApiError(503, "WRITE_OUTCOME_UNKNOWN", "Verifique el resultado de la escritura") from None
-            raise ApiError(503, "SQL_WRITE_FAILED", "No se completó la escritura SQL") from None
+                raise ApiError(
+                    503, "WRITE_OUTCOME_UNKNOWN",
+                    f"Resultado incierto al ejecutar {procedure}; verifique la operación.",
+                    log_detail=detail,
+                ) from None
+            raise ApiError(
+                503, "SQL_WRITE_FAILED",
+                f"Error al ejecutar el procedimiento {procedure}.",
+                log_detail=detail,
+            ) from None

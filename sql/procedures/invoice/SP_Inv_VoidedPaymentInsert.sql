@@ -1,0 +1,63 @@
+-- Regenerado tipado desde de329bd:app/modules/invoice/queries/voided_payment_insert.sql
+CREATE OR ALTER PROCEDURE dbo.SP_Inv_VoidedPaymentInsert
+    @p1 int = NULL,
+    @p2 int = NULL,
+    @p3 varchar(30) = NULL,
+    @p4 varchar(20) = NULL,
+    @p5 varchar(2000) = NULL,
+    @p6 int = NULL,
+    @p7 int = NULL,
+    @p8 int = NULL,
+    @p9 datetime = NULL,
+    @p10 varchar(20) = NULL,
+    @p11 varchar(30) = NULL,
+    @p12 varchar(30) = NULL,
+    @p13 decimal(18,7) = NULL,
+    @p14 varchar(2000) = NULL,
+    @p15 int = NULL,
+    @p16 varchar(150) = NULL,
+    @p17 varchar(150) = NULL,
+    @p18 varchar(30) = NULL,
+    @p19 varchar(150) = NULL,
+    @p20 varchar(50) = NULL,
+    @p21 varchar(50) = NULL,
+    @p22 varchar(50) = NULL,
+    @p23 varchar(30) = NULL,
+    @p24 varchar(50) = NULL,
+    @p25 varchar(100) = NULL,
+    @p26 varchar(50) = NULL,
+    @p27 int = NULL,
+    @p28 varchar(200) = NULL,
+    @p29 decimal(18,7) = NULL,
+    @p30 decimal(18,7) = NULL,
+    @p31 decimal(18,7) = NULL,
+    @p32 decimal(18,7) = NULL,
+    @p33 decimal(18,7) = NULL,
+    @p34 int = NULL,
+    @p35 varchar(100) = NULL,
+    @p36 varchar(100) = NULL,
+    @p37 varchar(100) = NULL,
+    @p38 varchar(50) = NULL,
+    @p39 varchar(50) = NULL,
+    @p40 varchar(20) = NULL,
+    @p41 varchar(150) = NULL,
+    @p42 varchar(30) = NULL,
+    @p43 varchar(30) = NULL,
+    @p44 varchar(50) = NULL,
+    @p45 varchar(50) = NULL,
+    @p46 varchar(50) = NULL,
+    @p47 varchar(50) = NULL,
+    @p48 varchar(500) = NULL,
+    @p49 varchar(500) = NULL,
+    @p50 varchar(100) = NULL,
+    @p51 varchar(100) = NULL,
+    @p52 bit = NULL,
+    @p53 bit = NULL
+WITH ENCRYPTION
+AS
+BEGIN
+    INSERT INTO dbo.FormaPagoDetalleAnulado
+    (IdVenta,IdTurno,IdentificacionRed,CodigoRespuestaActor,MensajeRespuesta,SecuencialTransaccion,NumeroLote,HoraTransaccion,FechaTransaccion,NumeroAutorizacion,TID,MID,ValorInteres,MensajeImpresion,CodigoBanco,NombreBanco,NombreGrupoTarjeta,ModoLectura,NombreTarjetaHabiente,MontoFijo,IdentificadorAplicacion,AID,TipoCrigtograma,PIN,ARQC,NumeroTarjetaTruncado,FechaVencimientoTarjeta,NumeroTarjetaEncriptada,Impuesto,BaseConImpuesto,BaseSinImpuesto,MontoImpuesto,MontoTotal,IdFormaPago,Host,HostName,TipoTarjeta,TipoVenta,NumeroTarjeta,LoteAbierto,NombreTH,Aprobacion,IdTerminal,NumeroReferencia,CodigoReferencia,IdComercio,DiferidoyQuickPayment,Reservado,ArchivoFirma,TVR,TSI,Anulada,Sincronizada)
+    VALUES (@p1,@p2,@p3,@p4,@p5,@p6,@p7,@p8,@p9,@p10,@p11,@p12,@p13,@p14,@p15,@p16,@p17,@p18,@p19,@p20,@p21,@p22,@p23,@p24,@p25,@p26,@p27,@p28,@p29,@p30,@p31,@p32,@p33,@p34,@p35,@p36,@p37,@p38,@p39,@p40,@p41,@p42,@p43,@p44,@p45,@p46,@p47,@p48,@p49,@p50,@p51,@p52,@p53);
+    SELECT CAST(1 AS INT) affectedRows;
+END;

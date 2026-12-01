@@ -6,8 +6,7 @@ from pydantic import BaseModel, Field
 
 from app.core.database import SqlDatabase
 from app.modules.article.operations import SqlAffectedRows
-from app.core.registry import Operation, request_actor
-from app.errors import ApiError
+from app.core.registry import Operation
 from app.schemas import NoParameters, SqlScalar, StrictModel
 
 
@@ -79,23 +78,13 @@ def dispatch_operations(db: SqlDatabase) -> dict[str, Operation]:
                        parameters=(idTurno, cara, cara))
 
     def cancel(*, idPredespachoCliente: int):
-        station, _ = request_actor.get()
-        try:
-            company, center, island = (int(part) for part in station.split('/'))
-        except ValueError:
-            raise ApiError(403, 'INVALID_STATION', 'Perfil de estación inválido') from None
         count = db.write([(load_dispatch_query(DispatchQuery.CANCEL),
-                          (idPredespachoCliente, company, center, island))], count_rows=True)
+                          (idPredespachoCliente, None, None, None))], count_rows=True)
         return [SqlAffectedRows(affectedRows=count)]
 
     def register(*, cara, identificacion, nombreCliente, descuento, usaBonoPremio, formaPago):
-        station, _ = request_actor.get()
-        try:
-            company, center, island = (int(part) for part in station.split('/'))
-        except ValueError:
-            raise ApiError(403, 'INVALID_STATION', 'Perfil de estación inválido') from None
         count = db.write([(load_dispatch_query(DispatchQuery.REGISTER),
-                   (cara, island, company, center, cara, identificacion, nombreCliente,
+                   (cara, None, None, None, cara, identificacion, nombreCliente,
                     descuento, int(usaBonoPremio), formaPago))], count_rows=True)
         return [SqlAffectedRows(affectedRows=count)]
 

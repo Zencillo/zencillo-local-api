@@ -1,2 +1,3 @@
-DELETE FROM HistorialPreset
-    WHERE HistorialPreset.IdTurno = ? AND EXISTS (SELECT 1 FROM dbo.TurnoEmpleado WHERE IdTurno = HistorialPreset.IdTurno AND Isla = ?);
+EXEC dbo.SP_Shift_DeletePresets
+    @p1 = ?,
+    @p2 = ?;

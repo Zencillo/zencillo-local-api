@@ -1,6 +1,6 @@
-SELECT CBT.*
-FROM dbo.CashBackTurno CBT WITH (NOLOCK)
-INNER JOIN dbo.TurnoEmpleado TE WITH (NOLOCK) ON TE.IdTurno = CBT.IdTurno
-WHERE CBT.IdTurno = ? AND ? IS NOT NULL AND ? IS NOT NULL
-  AND ? IS NOT NULL AND TE.Isla = ?
-ORDER BY CBT.Fecha DESC;
+EXEC dbo.SP_Inv_CashbackByShift
+    @p1 = ?,
+    @p2 = ?,
+    @p3 = ?,
+    @p4 = ?,
+    @p5 = ?;

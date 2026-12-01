@@ -1,1 +1,1 @@
-DELETE FROM SubsidioEcuador WITH (TABLOCKX);
+EXEC dbo.SP_SubsidioEcuador @Operacion = N'DELETE';

@@ -1,1 +1,2 @@
-UPDATE dbo.ConfiguracionInicial SET utilizaFidelizacion = 1, MensajeCompania = ?;
+EXEC dbo.SP_Lic_RefreshInitial
+    @p1 = ?;

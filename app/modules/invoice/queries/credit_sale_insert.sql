@@ -1,6 +1,20 @@
-INSERT INTO dbo.VentasCupo
-(IdTransaccion,IdTurno,IdVentaEstacion,Placa,IdentificacionCliente,Estado,Cara,
- ClavePrepago,TipoEnvio,RealizoConsolidacion,Descripcion,TipoAutorizacion,CupoExterno,
- EnvioCupoExterno,ResultadoCupoExterno,Manifiesto,Reintentos,uid,valorautorizado)
-VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?);
-SELECT CAST(1 AS INT) affectedRows;
+EXEC dbo.SP_Inv_CreditSaleInsert
+    @p1 = ?,
+    @p2 = ?,
+    @p3 = ?,
+    @p4 = ?,
+    @p5 = ?,
+    @p6 = ?,
+    @p7 = ?,
+    @p8 = ?,
+    @p9 = ?,
+    @p10 = ?,
+    @p11 = ?,
+    @p12 = ?,
+    @p13 = ?,
+    @p14 = ?,
+    @p15 = ?,
+    @p16 = ?,
+    @p17 = ?,
+    @p18 = ?,
+    @p19 = ?;

@@ -37,12 +37,20 @@ if ($isolated.Count -ne 1 -or !(Test-Path -LiteralPath (Join-Path $runtime 'pyth
     throw 'Se requiere CPython 3.12 embebible x64.'
 }
 $site = Join-Path $runtime 'site-packages'
-& $BuildPython -m pip install --platform win_amd64 --python-version 3.12 --only-binary ':all:' --no-compile --no-index --find-links $Wheelhouse --target $site 'zencillo-local-api==0.1.0'
+if (Test-Path -LiteralPath $site) {
+    Remove-Item -LiteralPath $site -Recurse -Force
+}
+& $BuildPython -m pip install --upgrade --force-reinstall --platform win_amd64 --python-version 3.12 --only-binary ':all:' --no-compile --no-index --find-links $Wheelhouse --target $site 'zencillo-local-api'
 if ($LASTEXITCODE -ne 0) { throw 'No se pudo ensamblar el runtime desde los wheels de release.' }
+$procedureSource = Join-Path (Split-Path -Parent $PSScriptRoot) 'sql\procedures'
+if (!(Test-Path -LiteralPath $procedureSource)) { throw 'Faltan procedimientos SQL en el fuente de Local API.' }
+$procedureTarget = Join-Path $site 'sql'
+New-Item -ItemType Directory -Path $procedureTarget -Force | Out-Null
+Copy-Item -LiteralPath $procedureSource -Destination $procedureTarget -Recurse
 $isolatedLines = Get-Content -LiteralPath $isolated[0].FullName
 @($isolatedLines | Where-Object { $_ -eq 'python312.zip' }) + @('.', 'site-packages') |
     Set-Content -LiteralPath $isolated[0].FullName -Encoding ascii
-& (Join-Path $runtime 'python.exe') -B -I -c 'from app.modules.article.repository import ArticleQuery, load_query; import app.station_service, app.install_station_sql, app.import_station_lan, app.core.local_envelope, app.core.security_zen, pyodbc; from app.modules.license.operations import LicenseQuery, load_license_query; from app.modules.shift.operations import ShiftQuery, load_shift_query; from app.modules.client.operations import load_client_queries; from app.modules.price.operations import load_price_queries; assert all(load_price_queries()) and all(load_client_queries()) and all(load_shift_query(query) for query in ShiftQuery) and all(load_query(query) for query in ArticleQuery) and all(load_license_query(query) for query in LicenseQuery)'
+& (Join-Path $runtime 'python.exe') -B -I -c 'from app.modules.article.repository import ArticleQuery, load_query; import app.station_service, app.install_station_sql, app.import_station_lan, app.core.local_envelope, app.core.security_zen, pyodbc; from app.core.procedure_installer import migration_files, procedure_files; from app.modules.license.operations import LicenseQuery, load_license_query; from app.modules.shift.operations import ShiftQuery, load_shift_query; from app.modules.client.operations import load_client_queries; from app.modules.price.operations import load_price_queries; assert len(migration_files()) == 55 and len(procedure_files()) == 144 and all(load_price_queries()) and all(load_client_queries()) and all(load_shift_query(query) for query in ShiftQuery) and all(load_query(query) for query in ArticleQuery) and all(load_license_query(query) for query in LicenseQuery)'
 if ($LASTEXITCODE -ne 0) { throw 'Falló la verificación del runtime embebido.' }
 Copy-Item -LiteralPath $WinSW -Destination (Join-Path $Destination 'WinSW.exe')
 Copy-Item -LiteralPath $OdbcMsi -Destination (Join-Path $Destination 'msodbcsql.msi')
@@ -68,6 +76,11 @@ foreach ($name in @('Manage-StationService.ps1','Test-StationBundle.ps1','Instal
         Copy-Item -LiteralPath $source -Destination $Destination
     }
 }
+@"
+@echo off
+set "ZENCILLO_LOCAL_API_ROOT=%~dp0"
+"%~dp0runtime\python.exe" -I -m app.installer_gui
+"@ | Set-Content -LiteralPath (Join-Path $Destination 'Administrador Local API.cmd') -Encoding ascii
 (Get-FileHash -LiteralPath (Join-Path $Destination 'WinSW.exe') -Algorithm SHA256).Hash |
     Set-Content -LiteralPath (Join-Path $Destination 'WinSW.sha256') -Encoding ascii
 $root = (Resolve-Path -LiteralPath $Destination).Path

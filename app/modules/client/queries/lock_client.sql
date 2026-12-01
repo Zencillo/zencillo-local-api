@@ -1,1 +1,1 @@
-SELECT Identificacion FROM dbo.ClienteOffLine WITH (UPDLOCK, HOLDLOCK) WHERE Identificacion = ?;
+EXEC dbo.SP_ClienteOffline @Operacion = N'LOCK', @Identificacion = ?;

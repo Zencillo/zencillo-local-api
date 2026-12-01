@@ -1,3 +1,3 @@
-SELECT [IdCapturadorCaras], [IdIsla], [NumeroCapturador], [Puerto], [IP]
-FROM [dbo].[CapturadorCaras] WITH(NOLOCK)
-WHERE [IdIsla] = ? AND [NumeroCapturador] = ?;
+EXEC dbo.SP_Lic_CapturerAssignment
+    @p1 = ?,
+    @p2 = ?;

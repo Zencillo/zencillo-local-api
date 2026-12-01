@@ -1,1 +1,1 @@
-DELETE FROM dbo.gasto_tipo;
+EXEC dbo.SP_GastoTipo @Operacion = N'DELETE';

@@ -1,25 +1,18 @@
-INSERT INTO [dbo].[TurnoEmpleado]
-      ([FechaZeta],[Isla],[Fecha],[HoraApertura],[HoraCierre],[Abierto],
-      [Identificacion],[SincronizoApertura],[SincronizoCierre],
-      [NumeroDeTurno],[SincronizoLecturasIniciales],[SincronizoLecturasFinales],
-      [SincronizoTotalOperaciones],[Empleado],[ContrasenaEmpleado],[FechaCierre],[XMLApertura])
-    VALUES
-      (
-        ?,
-        ?,
-        ?,
-        ?,
-        ?,
-        ?,
-        ?,
-        ?,
-        ?,
-        (SELECT ISNULL(MAX(NumeroDeTurno),0) + 1 FROM [dbo].[TurnoEmpleado] WHERE Fecha = ? AND Isla = ?),
-        ?,
-        ?,
-        ?,
-        ?,
-        ?,
-        0,
-        ?
-      )
+EXEC dbo.SP_Shift_OpenShift
+    @p1 = ?,
+    @p2 = ?,
+    @p3 = ?,
+    @p4 = ?,
+    @p5 = ?,
+    @p6 = ?,
+    @p7 = ?,
+    @p8 = ?,
+    @p9 = ?,
+    @p10 = ?,
+    @p11 = ?,
+    @p12 = ?,
+    @p13 = ?,
+    @p14 = ?,
+    @p15 = ?,
+    @p16 = ?,
+    @p17 = ?;

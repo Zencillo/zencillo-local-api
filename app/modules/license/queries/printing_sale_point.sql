@@ -1,3 +1,2 @@
-SELECT IdCompania, IdCentroVenta, IdPuntoVenta, Documento, Posicion, PosicionFinal
-  FROM PuntoVentaImpresion
-  WHERE Documento = '1' AND IdPuntoVenta = ?
+EXEC dbo.SP_Lic_PrintingSalePoint
+    @p1 = ?;

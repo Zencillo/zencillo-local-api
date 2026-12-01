@@ -1,4 +1,2 @@
-SELECT CAST(CASE WHEN EXISTS (
-    SELECT 1 FROM dbo.TurnoEmpleado WITH(NOLOCK)
-    WHERE Isla = ? AND Abierto = 1
-) THEN 1 ELSE 0 END AS INT) AS Abierto;
+EXEC dbo.SP_Shift_IslandHasOpenShift
+    @p1 = ?;

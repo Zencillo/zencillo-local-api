@@ -1,5 +1,7 @@
-UPDATE VC SET Estado = ?
-FROM dbo.VentasCupo VC
-INNER JOIN dbo.TurnoEmpleado TE ON TE.IdTurno = VC.IdTurno
-WHERE VC.IdVentaEstacion = ? AND ? IS NOT NULL AND ? IS NOT NULL
-  AND ? IS NOT NULL AND TE.Isla = ?;
+EXEC dbo.SP_Inv_UpdateCreditSale
+    @p1 = ?,
+    @p2 = ?,
+    @p3 = ?,
+    @p4 = ?,
+    @p5 = ?,
+    @p6 = ?;

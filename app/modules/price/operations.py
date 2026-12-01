@@ -4,8 +4,7 @@ from importlib.resources import files
 from pydantic import BaseModel, Field
 
 from app.core.database import SqlDatabase
-from app.core.registry import Operation, request_actor
-from app.errors import ApiError
+from app.core.registry import Operation
 from app.modules.article.operations import SqlAffectedRows
 from app.schemas import SqlScalar, StrictModel, WriteResult
 
@@ -78,25 +77,17 @@ def price_operations(db: SqlDatabase) -> dict[str, Operation]:
         return db.read(history, ManualPrice, parameters=(codigoIsla,))
 
     def update_scheduled(**values):
-        station, _ = request_actor.get()
-        try:
-            company, center, island = (int(part) for part in station.split('/'))
-        except ValueError:
-            raise ApiError(403, 'INVALID_STATION', 'Perfil de estación inválido') from None
-        if int(values['codigoIsla']) != island:
-            raise ApiError(403, 'STATION_MISMATCH', 'Isla no autorizada')
         keys = ('codigoIsla', 'codigoManguera', 'precio1', 'precio2', 'precio3', 'precio4',
                 'fecha', 'horaInicio', 'horaFin', 'aplicado', 'idArticuloPrecioProgramado')
         sql = files(__package__).joinpath('queries', 'update_scheduled_price.sql').read_text(encoding='utf8')
-        count = db.write([(sql, (*(values[key] for key in keys), island, company, center, island))],
+        count = db.write([(sql, (*(values[key] for key in keys), values['codigoIsla'], None, None, None))],
                          count_rows=True)
         return [SqlAffectedRows(affectedRows=count)]
 
     def update_hose(*, idManguera: int, precio: str):
-        count = db.write([(
-            "UPDATE MangueraTanque SET Precio = ? WHERE IdManguera = ?",
-            (Decimal(precio), idManguera),
-        )], count_rows=True)
+        sql = files(__package__).joinpath('queries', 'update_hose_price.sql').read_text(encoding='utf8')
+        # MangueraTanque.Precio es varchar(7); se conserva el literal validado por schema.
+        count = db.write([(sql, (precio, idManguera))], count_rows=True)
         return [SqlAffectedRows(affectedRows=count)]
 
     return {

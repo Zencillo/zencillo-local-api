@@ -1,1 +1,3 @@
-UPDATE dbo.FormaPago SET FormaPagoFacturaElectronica = ? WHERE Codigo = ?;
+EXEC dbo.SP_Lic_RefreshPayment
+    @p1 = ?,
+    @p2 = ?;

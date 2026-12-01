@@ -1,12 +1,16 @@
 @echo off
 setlocal
 echo Zencillo Local API - estacion piloto
-echo [I] Instalar  [V] Verificar  [R] Revertir  [S] Salir
-choice /C IVRS /N /M "Seleccione una opcion: "
-if errorlevel 4 exit /b 0
-if errorlevel 3 goto rollback
+echo [I] Instalar  [V] Verificar  [A] Actualizar  [R] Revertir  [S] Salir
+choice /C IVARS /N /M "Seleccione una opcion: "
+if errorlevel 5 exit /b 0
+if errorlevel 4 goto rollback
+if errorlevel 3 goto update
 if errorlevel 2 goto verify
 set "stationMode=Install"
+goto run
+:update
+set "stationMode=Update"
 goto run
 :rollback
 set "stationMode=Rollback"

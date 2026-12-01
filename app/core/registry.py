@@ -35,7 +35,7 @@ class Operations:
         operation = self.registry.get(request.Query)
         if operation is None:
             raise ApiError(404, "OPERATION_NOT_FOUND", "Operación desconocida")
-        if request.Query not in device.operations:
+        if "*" not in device.operations and request.Query not in device.operations:
             raise ApiError(403, "FORBIDDEN", "Operación no autorizada")
         schema, handler = operation
         try:

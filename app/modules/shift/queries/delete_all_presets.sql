@@ -1,1 +1,1 @@
-DELETE FROM HistorialPreset;
+EXEC dbo.SP_Shift_DeleteAllPresets;

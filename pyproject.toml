@@ -4,11 +4,12 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "zencillo-local-api"
-version = "0.1.0"
+version = "0.1.47"
 requires-python = ">=3.12"
 dependencies = [
   "fastapi==0.115.12", "pydantic==2.11.7", "PyJWT==2.10.1",
-  "pyodbc==5.2.0", "uvicorn==0.34.3", "python-dotenv==1.1.1", "cryptography==50.0.2"
+  "pyodbc==5.2.0", "uvicorn==0.34.3", "python-dotenv==1.1.1", "cryptography==50.0.2",
+  "PySide6==6.8.3"
 ]
 
 [project.optional-dependencies]
@@ -21,6 +22,7 @@ testpaths = ["tests"]
 include = ["app*"]
 
 [tool.setuptools.package-data]
+"app" = ["migrations/sql/*.sql"]
 "app.modules.article" = ["queries/*.sql"]
 "app.modules.license" = ["queries/*.sql"]
 "app.modules.shift" = ["queries/*.sql"]

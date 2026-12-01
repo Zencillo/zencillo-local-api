@@ -1,5 +1,11 @@
 [CmdletBinding()]
-param([string]$StationFile, [switch]$Preview, [switch]$HostConfirmed, [ValidateSet('Install','Verify','Rollback')][string]$Mode = 'Install')
+param(
+    [string]$StationFile,
+    [string]$SecurityZenFile,
+    [switch]$Preview,
+    [switch]$HostConfirmed,
+    [ValidateSet('Install','Verify','Update','Rollback')][string]$Mode = 'Install'
+)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 function Select-File([string]$Title, [string]$Filter) {
@@ -37,6 +43,7 @@ function Require-Administrator {
     $launcher = Join-Path $PSScriptRoot 'Install-Station.ps1'
     $arguments = '-NoProfile -File "{0}" -Mode {1} -HostConfirmed' -f $launcher,$Mode
     if ($StationFile) { $arguments += ' -StationFile "{0}"' -f $StationFile }
+    if ($SecurityZenFile) { $arguments += ' -SecurityZenFile "{0}"' -f $SecurityZenFile }
     try {
         $child = Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -ArgumentList $arguments -Verb RunAs -Wait -PassThru
         exit $child.ExitCode
@@ -56,7 +63,7 @@ function Invoke-PilotRequest([string]$Uri, [string]$Body, [hashtable]$Headers) {
             403 { 'El dispositivo no tiene permiso para este catálogo.' }
             503 {
                 $trace = if ($reference) {
-                    Get-ChildItem -LiteralPath (Join-Path $env:ProgramData 'ZencilloLocalApi\logs') -File -Filter '*.log' -ErrorAction SilentlyContinue |
+                    Get-ChildItem -LiteralPath (Join-Path $env:ProgramFiles 'ZencilloLocalApi\log') -File -Filter '*.log' -ErrorAction SilentlyContinue |
                         Select-String -SimpleMatch "request_id=$id" | Select-Object -Last 1 -ExpandProperty Line
                 }
                 if ($trace -match 'category=login_rejected|sqlstate=28000') {
@@ -79,7 +86,7 @@ function Invoke-PilotRequest([string]$Uri, [string]$Body, [hashtable]$Headers) {
 function Test-RunningStation {
     $info = Get-CimInstance Win32_Service -Filter "Name='ZencilloLocalApi'"
     if (!$info -or $info.State -ne 'Running') { throw 'El servicio Local API está detenido o no está registrado.' }
-    $sitePath = Join-Path $env:ProgramData 'ZencilloLocalApi\service.json'
+    $sitePath = Join-Path $env:ProgramFiles 'ZencilloLocalApi\service.json'
     $site = Get-Content -LiteralPath $sitePath -Raw -Encoding UTF8 | ConvertFrom-Json
     Assert-StationOrigin $site
     $account = 'NT SERVICE\ZencilloLocalApi'
@@ -123,6 +130,14 @@ function Test-RunningStation {
 
 try {
     & (Join-Path $PSScriptRoot 'Test-StationBundle.ps1')
+    # Instalación temporal simple: solo el archivo entregado por el sistema
+    # externo. No solicita JSON, TLS ni catálogo de dispositivos.
+    if ($Mode -eq 'Install') {
+        Require-Administrator
+        & (Join-Path $PSScriptRoot 'Manage-StationService.ps1') -Action SetupSimple -Bundle $PSScriptRoot -Apply -Confirm:$false
+        [void][System.Windows.Forms.MessageBox]::Show('Local API iniciada en HTTP puerto 8765.', 'Zencillo Local API')
+        exit 0
+    }
     if ($Mode -ne 'Install') {
         if ($Preview) { "Vista previa $Mode sin cambios."; exit 0 }
         if ($Mode -eq 'Rollback' -and !$HostConfirmed -and [System.Windows.Forms.MessageBox]::Show(
@@ -130,6 +145,11 @@ try {
             'Revertir Local API','YesNo') -ne 'Yes') { exit 0 }
         Require-Administrator
         if ($Mode -eq 'Verify') { Test-RunningStation; exit 0 }
+        if ($Mode -eq 'Update') {
+            & (Join-Path $PSScriptRoot 'Manage-StationService.ps1') -Action Update -Bundle $PSScriptRoot -Apply -Confirm:$false
+            [void][System.Windows.Forms.MessageBox]::Show('Actualización aplicada. La configuración se conservó.', 'Zencillo Local API')
+            exit 0
+        }
         $registered = Get-CimInstance Win32_Service -Filter "Name='ZencilloLocalApi'"
         $wrapper = Join-Path $env:ProgramFiles 'ZencilloLocalApi\ZencilloLocalApi.exe'
         if ($registered -and $registered.PathName -notlike ('"' + $wrapper + '"*') -and $registered.PathName -ne $wrapper) {
@@ -148,6 +168,20 @@ try {
     function Site-Path([string]$Path) {
         if (![IO.Path]::IsPathRooted($Path)) { $Path = Join-Path $base $Path }
         return (Resolve-Path -LiteralPath $Path).Path
+    }
+    # El perfil de estación sigue siendo JSON; la conexión SQL se recibe por
+    # separado desde el archivo externo AUTOMATIZACION.security_zen (también
+    # puede llegar con extensión .txt).
+    if (!$SecurityZenFile -and $site.securityZenFile) {
+        $SecurityZenFile = Site-Path ([string]$site.securityZenFile)
+    }
+    if (!$SecurityZenFile) {
+        $SecurityZenFile = Select-File 'Seleccione AUTOMATIZACION.security_zen proporcionado por el sistema externo' 'Archivo de conexión (*.security_zen;*.txt)|*.security_zen;*.txt|Todos los archivos (*.*)|*.*'
+    }
+    $SecurityZenFile = (Resolve-Path -LiteralPath $SecurityZenFile).Path
+    $securityZen = Get-Item -LiteralPath $SecurityZenFile -Force
+    if ($securityZen.PSIsContainer -or ($securityZen.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw 'El archivo de conexión seleccionado no es válido.'
     }
     $database = $null
     if ($site.capturadorDatabase) {
@@ -181,6 +215,7 @@ try {
         Certificate = Site-Path $site.certificate
         PrivateKey = Site-Path $site.privateKey
         DevicesFile = Site-Path $site.devicesFile
+        SecurityZenFile = $SecurityZenFile
         CapturadorDatabase = $database
     }
     if ($site.port) { $options.Port = [int]$site.port }

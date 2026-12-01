@@ -1,2 +1,2 @@
-DECLARE @Config XML = CONVERT(XML, ?);
-EXEC dbo.sp_InsertarActualizarConfigCapturador_LlaveValorXML @XmlConfig = @Config;
+EXEC dbo.SP_Lic_RefreshCapturer
+    @p1 = ?;

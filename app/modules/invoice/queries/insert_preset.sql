@@ -1,6 +1,11 @@
-INSERT dbo.HistorialPreset (Cantidad, Hora, Cara, Tipo, IdTurno, Producto)
-SELECT ?, ?, ?, ?, T.IdTurno, ?
-FROM dbo.TurnoEmpleado AS T
-WHERE T.IdTurno = ? AND T.Isla = ?
-  AND EXISTS (SELECT 1 FROM dbo.ConfiguracionInicial
-              WHERE IdCompania = ? AND IdCentroVenta = ? AND CodigoIsla = ?);
+EXEC dbo.SP_Inv_InsertPreset
+    @p1 = ?,
+    @p2 = ?,
+    @p3 = ?,
+    @p4 = ?,
+    @p5 = ?,
+    @p6 = ?,
+    @p7 = ?,
+    @p8 = ?,
+    @p9 = ?,
+    @p10 = ?;

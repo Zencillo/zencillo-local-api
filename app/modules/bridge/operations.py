@@ -1,10 +1,23 @@
 """Operaciones de puente para migraciones API_ONLY pendientes."""
+from datetime import datetime
+
 from app.core.database import SqlDatabase
 from app.core.registry import Operation
 from app.modules.article.operations import SqlAffectedRows
 from app.modules.invoice.operations import FlexibleParameters, SqlRow
 from app.schemas import NoParameters, StrictModel
 from pydantic import Field
+
+
+def _sql_datetime(value):
+    if isinstance(value, str):
+        return datetime.fromisoformat(value)
+    return value
+
+
+def _sql_datetime_text(value):
+    parsed = _sql_datetime(value)
+    return parsed.strftime('%Y-%m-%d %H:%M:%S') if isinstance(parsed, datetime) else parsed
 
 
 class BagInsert(StrictModel):
@@ -129,220 +142,68 @@ _GENERAL_CONFIG_KEYS = frozenset({
 def bridge_read_operations(db: SqlDatabase) -> dict[str, Operation]:
     def plates():
         return db.read(
-            "SELECT Identificacion, Placa, Identificador, Correo "
-            "FROM dbo.ClientePlacaOffLine WITH(NOLOCK)",
+            "EXEC dbo.SP_ClientePlacaOffline @Operacion=N'LIST'",
             SqlRow,
         )
 
     def automotor(*, idCompania: int, rom: str):
         return db.read(
-            "SELECT IA.ROM, AU.Placa, CC.CupoDisponible, CC.Identificacion, "
-            "CC.NombreCliente, AU.Estado, AU.ConsumoDiario "
-            "FROM dbo.IdentificadorAutomotor AS IA WITH(NOLOCK) "
-            "INNER JOIN dbo.Automotor AS AU WITH(NOLOCK) "
-            "ON IA.IdCompania = AU.IdCompania AND IA.IdAutomotor = AU.IdAutomotor "
-            "INNER JOIN dbo.ClienteCupo AS CC WITH(NOLOCK) "
-            "ON CC.IdCompania = AU.IdCompania AND CC.IdCliente = AU.IdCliente "
-            "WHERE IA.IdCompania = ? AND IA.ROM = ?",
+            "EXEC dbo.SP_Bridge_IdentificadorAutomotor @IdCompania=?, @Rom=?",
             SqlRow,
             parameters=(idCompania, rom),
         )
 
     def shift_summary(*, idTurno: int):
         return db.read(
-            "SELECT "
-            "(SELECT ISNULL(SUM(Valor), 0) FROM dbo.AcumuladoraFormaPago WITH(NOLOCK) "
-            " WHERE IdTurno = ? AND Codigo = 4) AS TotalEfectivo, "
-            "(SELECT ISNULL(SUM(ValorBillete), 0) + ISNULL(SUM(ValorMoneda), 0) "
-            " FROM dbo.BolsasTurno WITH(NOLOCK) WHERE IdTurno = ?) AS TotalConsignacion, "
-            "(SELECT ISNULL(SUM(AcmCashBackTurno.Total), 0) FROM dbo.FormaPago "
-            " INNER JOIN dbo.AcmCashBackTurno ON FormaPago.Codigo = AcmCashBackTurno.CodigoFP "
-            " WHERE AcmCashBackTurno.IdTurno = ?) AS TotalCashback, "
-            "(SELECT ISNULL(SUM(gasto_turno.valor), 0) FROM dbo.gasto_turno "
-            " WHERE gasto_turno.IdTurno = ?) AS TotalGasto, "
-            "(SELECT ISNULL((SELECT TOP 1 CAST(CodigoBolsa AS INT) + 1 "
-            " FROM dbo.BolsasTurno WITH(NOLOCK) WHERE IdTurno = ? "
-            " ORDER BY CAST(CodigoBolsa AS INT) DESC), 1)) AS SiguienteCodigoBolsa",
+            "EXEC dbo.SP_Bridge_TurnoResumen @IdTurno=?",
             SqlRow,
-            parameters=(idTurno, idTurno, idTurno, idTurno, idTurno),
+            parameters=(idTurno,),
         )
 
     def expenses():
         return db.read(
-            "SELECT idgastoturno, gasto_tipo.gastotipo AS gasto, "
-            "gasto_turno.idcompania, idturno, gasto_turno.idgastotipo, "
-            "valor, descripcion, numerofactura, sincronizado "
-            "FROM dbo.gasto_turno "
-            "INNER JOIN dbo.gasto_tipo "
-            "ON gasto_tipo.idgastotipo = gasto_turno.idgastotipo",
+            "EXEC dbo.SP_Bridge_GastoTurnoDetalle",
             SqlRow,
         )
 
     def audits():
         return db.read(
-            "SELECT id, fecha, proceso, usuario, descripcion "
-            "FROM dbo.AuditoriaContingencia WITH(NOLOCK)",
+            "EXEC dbo.SP_Bridge_AuditoriaContingencia @Operacion=N'LIST'",
             SqlRow,
         )
 
     def prices_by_island(*, codigoIsla: int):
         return db.read(
-            "SELECT IdArticuloPrecioProgramado, CodigoIsla, IdManguera, "
-            "CodigoManguera, Precio1, Precio2, Precio3, Precio4, Fecha, "
-            "HoraInicio, HoraFin, Aplicado "
-            "FROM dbo.ArticuloPrecioProgramado WITH(NOLOCK) "
-            "WHERE CodigoIsla = ?",
+            "EXEC dbo.SP_ArticuloPrecioProgramado @Operacion=N'LIST_BY_ISLA', @CodigoIsla=?",
             SqlRow,
-            parameters=(str(codigoIsla),),
+            parameters=(codigoIsla,),
         )
 
     def converted(**values):
-        clauses = []
-        params = []
-        if values.get('idTurno') is not None:
-            clauses.append('FacturaCliente.IdTurno = ?')
-            params.append(values['idTurno'])
-        if values.get('idFacturaCliente') is not None:
-            clauses.append('FacturaCliente.IdFacturaCliente = ?')
-            params.append(values['idFacturaCliente'])
-        where = f"WHERE {' AND '.join(clauses)}" if clauses else ''
         return db.read(
-            "SELECT TOP 50 "
-            "FacturaCliente.IdFacturaCliente AS IdFacturaCliente, "
-            "FacturaCliente.IdTipoDocumento AS IdTipoDocumento, "
-            "FacturaClienteConversion.IdDocumento AS IdDocumento, "
-            "FacturaClienteConversion.IdResolucion AS IdResolucion, "
-            "FacturaCliente.IdFormaPago AS IdFormaPago, "
-            "FacturaClienteConversion.TipoFactura AS TipoFactura, "
-            "FacturaClienteConversion.NumeroFactura AS NumeroFactura, "
-            "FacturaClienteConversion.PrefijoFactura AS PrefijoFactura, "
-            "FacturaClienteConversion.Fecha AS Fecha, "
-            "FacturaCliente.ValorTotalFactura AS ValorTotalFactura, "
-            "FacturaCliente.Subtotal AS Subtotal, "
-            "FacturaCliente.PorcentajeDescuento AS PorcentajeDescuento, "
-            "FacturaCliente.ValorDescuento AS ValorDescuento, "
-            "FacturaCliente.TotalIVAS AS TotalIVAS, "
-            "FacturaCliente.IdTurno AS IdTurno, "
-            "FacturaCliente.HoraEntrega AS HoraEntrega, "
-            "FacturaClienteConversion.CodigoElectronico AS CodigoElectronico, "
-            "FacturaCliente.Propina AS Propina, "
-            "FacturaCliente.TotalICE AS TotalICE, "
-            "FacturaClienteConversion.Placa AS Placa, "
-            "FacturaClienteConversion.IdentificacionCliente AS IdentificacionCliente, "
-            "FacturaClienteConversion.NombreCliente AS NombreCliente, "
-            "FacturaCliente.TipoEmision AS TipoEmision, "
-            "FacturaCliente.CodigoCara AS CodigoCara, "
-            "FacturaCliente.PuntosAcumulados AS PuntosAcumulados, "
-            "FacturaCliente.TotalaPagar AS TotalaPagar, "
-            "FacturaClienteConversion.SecuenciaVenta AS SecuenciaVenta, "
-            "FacturaCliente.Facturada AS Facturada, "
-            "FacturaCliente.Fidelizada AS Fidelizada, "
-            "FacturaCliente.FormasPago AS FormasPago, "
-            "FacturaClienteConversion.TipoVenta AS TipoVenta, "
-            "FacturaCliente.CodigoIsla AS CodigoIsla, "
-            "FacturaCliente.DatosImpresionFactura AS DatosImpresionFactura, "
-            "FacturaCliente.FechaProximaRevicion, "
-            "FacturaClienteConversion.Kilometraje, "
-            "FacturaCliente.IdentificacionConductor, "
-            "FacturaCliente.NombreConductor, "
-            "FacturaCliente.VentaConvertida "
-            "FROM dbo.FacturaCliente WITH(NOLOCK) "
-            "INNER JOIN dbo.FacturaClienteConversion WITH(NOLOCK) "
-            "ON FacturaClienteConversion.IdFacturaCliente = FacturaCliente.IdFacturaCliente "
-            f"{where} ORDER BY Fecha DESC",
+            "EXEC dbo.SP_Bridge_FacturasConvertidas @IdTurno=?, @IdFacturaCliente=?",
             SqlRow,
-            parameters=tuple(params),
+            parameters=(values.get('idTurno'), values.get('idFacturaCliente')),
         )
 
     def shift_invoices(**values):
-        top = int(values['topN'])
-        minutes = int(values['nMinutosMaximo'])
-        clauses = [
-            'FacturaCliente.IdTipoDocumento = ?',
-            '((? = 0) OR (FacturaCliente.Fecha > DATEADD(MINUTE, -?, GETDATE())))',
-        ]
-        params = [values['idTipoDocumento'], minutes, minutes]
-        optional = (
-            ('idDocumento', "FacturaCliente.IdDocumento LIKE ?", True),
-            ('idTurno', 'FacturaCliente.IdTurno = ?', False),
-            ('identificacionCliente',
-             "FacturaCliente.IdentificacionCliente = ?", True),
-            ('tipoVentaExcluido', "FacturaCliente.TipoVenta <> ?", True),
-            ('codigoIsla', "FacturaCliente.CodigoIsla = ?", True),
-            ('numeroFactura',
-             "ISNULL(FacturaCliente.NumeroFactura,'') = ?", True),
-        )
-        for key, clause, _ in optional:
-            value = values.get(key)
-            if value is None or value == '':
-                continue
-            clauses.append(clause)
-            params.append(value)
-        where = ' AND '.join(clauses)
         return db.read(
-            f"SELECT DISTINCT TOP ({top}) "
-            "FacturaCliente.IdFacturaCliente AS IdFacturaCliente, "
-            "FacturaCliente.IdTipoDocumento AS IdTipoDocumento, "
-            "FacturaCliente.IdDocumento AS IdDocumento, "
-            "FacturaCliente.IdResolucion AS IdResolucion, "
-            "FacturaCliente.IdFormaPago AS IdFormaPago, "
-            "FacturaCliente.TipoFactura AS TipoFactura, "
-            "ISNULL(FacturaCliente.NumeroFactura,'') AS NumeroFactura, "
-            "ISNULL(FacturaCliente.PrefijoFactura,'') AS PrefijoFactura, "
-            "FacturaCliente.Fecha AS Fecha, "
-            "FacturaCliente.ValorTotalFactura AS ValorTotalFactura, "
-            "FacturaCliente.Subtotal AS Subtotal, "
-            "FacturaCliente.PorcentajeDescuento AS PorcentajeDescuento, "
-            "FacturaCliente.ValorDescuento AS ValorDescuento, "
-            "FacturaCliente.TotalIVAS AS TotalIVAS, "
-            "FacturaCliente.IdTurno AS IdTurno, "
-            "FacturaCliente.HoraEntrega AS HoraEntrega, "
-            "FacturaCliente.CodigoElectronico AS CodigoElectronico, "
-            "FacturaCliente.Propina AS Propina, "
-            "FacturaCliente.TotalICE AS TotalICE, "
-            "FacturaCliente.Placa AS Placa, "
-            "FacturaCliente.IdentificacionCliente AS IdentificacionCliente, "
-            "FacturaCliente.NombreCliente AS NombreCliente, "
-            "FacturaCliente.TipoEmision AS TipoEmision, "
-            "FacturaCliente.CodigoCara AS CodigoCara, "
-            "FacturaCliente.PuntosAcumulados AS PuntosAcumulados, "
-            "FacturaCliente.TotalaPagar AS TotalaPagar, "
-            "FacturaCliente.SecuenciaVenta AS SecuenciaVenta, "
-            "FacturaCliente.Facturada AS Facturada, "
-            "FacturaCliente.Fidelizada AS Fidelizada, "
-            "FacturaCliente.FormasPago AS FormasPago, "
-            "FacturaCliente.TipoVenta AS TipoVenta, "
-            "FacturaCliente.CodigoIsla AS CodigoIsla, "
-            "FacturaCliente.DatosImpresionFactura AS DatosImpresionFactura, "
-            "FacturaCliente.FechaProximaRevicion, "
-            "FacturaCliente.Kilometraje, "
-            "FacturaCliente.IdentificacionConductor, "
-            "FacturaCliente.NombreConductor, "
-            "FacturaCliente.VentaConvertida, "
-            "FacturaCliente.IdVentaEstacion, "
-            "Venta.ValorAutorizado AS ValorAutorizado, "
-            "(Venta.ValorAutorizado - Venta.ValorVenta) AS Cambio, "
-            "ISNULL(Venta.VolumenVenta,0) AS Volumen, "
-            "ISNULL(FacturaCliente.Anulada,0) AS Anulada, "
-            "ISNULL(FacturaCliente.panterapago,0) AS panterapago, "
-            "FacturaClienteFidelizada.Mensaje AS MensajeFidelizacion, "
-            "FacturaClienteFidelizada.Estado AS FidelizacionActiva, "
-            "FormaPagoVenta.XMLConsolidador, "
-            "ClienteOffLine.Correo AS CorreoCliente "
-            "FROM dbo.FacturaCliente WITH(NOLOCK) "
-            "LEFT JOIN dbo.Venta WITH(NOLOCK) "
-            "ON FacturaCliente.IdVentaEstacion = Venta.CodigoVenta "
-            "AND FacturaCliente.TipoVenta IN (1, 2) "
-            "LEFT JOIN dbo.FacturaClienteFidelizada WITH(NOLOCK) "
-            "ON FacturaCliente.IdFacturaCliente = FacturaClienteFidelizada.IdFacturaCliente "
-            "LEFT JOIN dbo.FormaPagoVenta WITH(NOLOCK) "
-            "ON FormaPagoVenta.IdDocumento = FacturaCliente.IdDocumento "
-            "AND FormaPagoVenta.IdTurno = FacturaCliente.IdTurno "
-            "LEFT JOIN dbo.ClienteOffLine WITH(NOLOCK) "
-            "ON ClienteOffLine.Identificacion = FacturaCliente.IdentificacionCliente "
-            f"WHERE {where} ORDER BY FacturaCliente.Fecha DESC",
+            "EXEC dbo.SP_Bridge_FacturasTurno "
+            "@IdTipoDocumento=?, @NMinutosMaximo=?, @TopN=?, "
+            "@IdDocumento=?, @IdTurno=?, @IdentificacionCliente=?, "
+            "@TipoVentaExcluido=?, @CodigoIsla=?, @NumeroFactura=?",
             SqlRow,
-            parameters=tuple(params),
+            parameters=(
+                values['idTipoDocumento'],
+                values['nMinutosMaximo'],
+                values['topN'],
+                values.get('idDocumento'),
+                values.get('idTurno'),
+                values.get('identificacionCliente'),
+                values.get('tipoVentaExcluido'),
+                values.get('codigoIsla'),
+                values.get('numeroFactura'),
+            ),
         )
 
     return {
@@ -365,9 +226,9 @@ def bridge_write_operations(db: SqlDatabase) -> dict[str, Operation]:
 
     def insert_bag(**values):
         return affected(
-            "INSERT INTO dbo.BolsasTurno "
-            "(IdTurno, CodigoBolsa, ValorBillete, ValorMoneda, FechaZeta, "
-            "HoraTurno, Sincronizo, Nota) VALUES (?,?,?,?,?,?,?,?)",
+            "EXEC dbo.SP_Bridge_BolsaTurno "
+            "@IdTurno=?, @CodigoBolsa=?, @ValorBillete=?, @ValorMoneda=?, "
+            "@FechaZeta=?, @HoraTurno=?, @Sincronizo=?, @Nota=?",
             (values['idTurno'], values['codigoBolsa'], values['valorBillete'],
              values['valorMoneda'], values['fechaZeta'], values['horaTurno'],
              values['sincronizo'], values['nota']),
@@ -375,18 +236,17 @@ def bridge_write_operations(db: SqlDatabase) -> dict[str, Operation]:
 
     def insert_audit(**values):
         return affected(
-            "INSERT INTO dbo.AuditoriaContingencia "
-            "(Fecha, Proceso, Usuario, Descripcion) VALUES (?,?,?,?)",
+            "EXEC dbo.SP_Bridge_AuditoriaContingencia "
+            "@Operacion=N'INSERT', @Fecha=?, @Proceso=?, @Usuario=?, @Descripcion=?",
             (values['fecha'], values['proceso'], values['usuario'],
              values['descripcion']),
         )
 
     def update_dispatch(**values):
         return affected(
-            "UPDATE dbo.predespacho_cliente "
-            "SET estado = ?, fechamodificacion = SYSDATETIME() "
-            "WHERE idpredespachocliente = ?",
-            (values['estado'], values['idPredespachoCliente']),
+            "EXEC dbo.SP_Predespacho @Operacion=N'SET_STATE', "
+            "@IdPredespachoCliente=?, @Estado=?",
+            (values['idPredespachoCliente'], values['estado']),
         )
 
     def insert_payment_method(**values):
@@ -405,8 +265,8 @@ def bridge_write_operations(db: SqlDatabase) -> dict[str, Operation]:
 
     def insert_payment_sale(**values):
         return affected(
-            "INSERT INTO dbo.FormaPagoDetalleVenta "
-            "(IdVenta, IdTurno, IdVentaAdicional, Valor) VALUES (?,?,?,?)",
+            "EXEC dbo.SP_Bridge_FormaPagoDetalleVenta "
+            "@IdVenta=?, @IdTurno=?, @IdVentaAdicional=?, @Valor=?",
             (values['idVenta'], values['idTurno'], values['idVentaAdicional'],
              values['valor']),
         )
@@ -429,6 +289,7 @@ def bridge_write_operations(db: SqlDatabase) -> dict[str, Operation]:
         )
 
     def insert_payment_detail(**values):
+        values['fechaTransaccion'] = _sql_datetime_text(values.get('fechaTransaccion'))
         keys = (
             'idVenta', 'idTurno', 'identificacionRed', 'codigoRespuestaActor',
             'mensajeRespuesta', 'secuencialTransaccion', 'numeroLote',
@@ -446,7 +307,7 @@ def bridge_write_operations(db: SqlDatabase) -> dict[str, Operation]:
             'idCashBack', 'anulada', 'multiplesVentas',
         )
         params = tuple(values.get(key) for key in keys)
-        return affected(
+        db.write([(
             "EXEC dbo.sp_InsertarFormaPagoDetalle "
             "@IdVenta=?, @IdTurno=?, @IdentificacionRed=?, "
             "@CodigoRespuestaActor=?, @MensajeRespuesta=?, "
@@ -466,39 +327,69 @@ def bridge_write_operations(db: SqlDatabase) -> dict[str, Operation]:
             "@DiferidoyQuickPayment=?, @Reservado=?, @ArchivoFirma=?, "
             "@TVR=?, @TSI=?, @IdCashBack=?, @Anulada=?, @MultiplesVentas=?",
             params,
-        )
+        )], count_rows=False)
+        return [SqlAffectedRows(affectedRows=1)]
 
     def insert_payment_other(**values):
-        # Misma firma flexible del SP de detalle otros.
-        return affected(
-            "EXEC dbo.sp_InsertarFormaPagoDetalleOtros "
-            "@IdVenta=?, @IdTurno=?, @IdFormaPago=?, @Valor=?, "
-            "@NumeroReferencia=?, @NumeroAutorizacion=?, @Observacion=?",
-            (
-                values.get('idVenta'), values.get('idTurno'),
-                values.get('idFormaPago'), values.get('valor'),
-                values.get('numeroReferencia'), values.get('numeroAutorizacion'),
-                values.get('observacion'),
-            ),
+        values['fechaTransaccion'] = _sql_datetime_text(values.get('fechaTransaccion'))
+        keys = (
+            'idTurno', 'idVenta', 'idCashBack', 'identificacionRed',
+            'codigoRespuestaActor', 'mensajeRespuesta', 'secuencialTransaccion',
+            'numeroLote', 'horaTransaccion', 'fechaTransaccion',
+            'numeroAutorizacion', 'tid', 'mid', 'valorInteres',
+            'mensajeImpresion', 'codigoBanco', 'nombreBanco',
+            'nombreGrupoTarjeta', 'modoLectura', 'nombreTarjetaHabiente',
+            'montoFijo', 'identificadorAplicacion', 'aid', 'tipoCrigtograma',
+            'pin', 'arqc', 'numeroTarjetaTruncado', 'fechaVencimientoTarjeta',
+            'numeroTarjetaEncriptada', 'impuesto', 'baseConImpuesto',
+            'baseSinImpuesto', 'montoImpuesto', 'montoTotal', 'idFormaPago',
+            'host', 'hostName', 'tipoTarjeta', 'tipoVenta', 'numeroTarjeta',
+            'loteAbierto', 'nombreTH', 'aprobacion', 'idTerminal',
+            'numeroReferencia', 'codigoReferencia', 'idComercio',
+            'diferidoyQuickPayment', 'reservado', 'archivoFirma', 'tvr', 'tsi',
+            'anulada', 'multiplesVentas',
         )
+        names = (
+            '@IdTurno', '@IdVenta', '@IdCashBack', '@IdentificacionRed',
+            '@CodigoRespuestaActor', '@MensajeRespuesta', '@SecuencialTransaccion',
+            '@NumeroLote', '@HoraTransaccion', '@FechaTransaccion',
+            '@NumeroAutorizacion', '@TID', '@MID', '@ValorInteres',
+            '@MensajeImpresion', '@CodigoBanco', '@NombreBanco',
+            '@NombreGrupoTarjeta', '@ModoLectura', '@NombreTarjetaHabiente',
+            '@MontoFijo', '@IdentificadorAplicacion', '@AID', '@TipoCrigtograma',
+            '@PIN', '@ARQC', '@NumeroTarjetaTruncado', '@FechaVencimientoTarjeta',
+            '@NumeroTarjetaEncriptada', '@Impuesto', '@BaseConImpuesto',
+            '@BaseSinImpuesto', '@MontoImpuesto', '@MontoTotal', '@IdFormaPago',
+            '@Host', '@HostName', '@TipoTarjeta', '@TipoVenta', '@NumeroTarjeta',
+            '@LoteAbierto', '@NombreTH', '@Aprobacion', '@IdTerminal',
+            '@NumeroReferencia', '@CodigoReferencia', '@IdComercio',
+            '@DiferidoyQuickPayment', '@Reservado', '@ArchivoFirma', '@TVR', '@TSI',
+            '@Anulada', '@MultiplesVentas',
+        )
+        sql = 'EXEC dbo.sp_InsertarFormaPagoDetalleOtros ' + ', '.join(
+            f'{name}=?' for name in names
+        )
+        db.write([(sql, tuple(values.get(key) for key in keys))], count_rows=False)
+        return [SqlAffectedRows(affectedRows=1)]
 
     def insert_loyalty(**values):
-        return affected(
-            "INSERT INTO dbo.MovimientoFidelizacion "
-            "(IdTurno, IdDocumento, Acumulado, Redimido, BalanceActual, "
-            "PuntosActivos, IdentificacionFidelizado, NombreFidelizado, "
-            "Mensaje, Fecha, ValorRedimido, IdTransaccion, Estado, "
-            "ValorAcumulado, IdTipoIdentificacion, TipoPrograma, "
-            "IdTipoIdentificacionPromocion, NombreClientePromocion, "
-            "IdentificacionPromocion, IdTipoVehiculo) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        fecha = _sql_datetime(values.get('fecha'))
+        db.write([(
+            "EXEC dbo.SP_Bridge_MovimientoFidelizacion "
+            "@IdDocumento=?, @Acumulado=?, @Redimido=?, @BalanceActual=?, "
+            "@PuntosActivos=?, @IdentificacionFidelizado=?, @NombreFidelizado=?, "
+            "@Mensaje=?, @Fecha=?, @ValorRedimido=?, @IdTransaccion=?, "
+            "@Estado=?, @ValorAcumulado=?, @IdTipoIdentificacion=?, "
+            "@TipoPrograma=?, @IdTipoIdentificacionPromocion=?, "
+            "@NombreClientePromocion=?, @IdentificacionPromocion=?, "
+            "@IdTipoVehiculo=?",
             (
-                values.get('idTurno'), values.get('idDocumento'),
+                values.get('idDocumento'),
                 values.get('acumulado'), values.get('redimido'),
                 values.get('balanceActual'), values.get('puntosActivos'),
                 values.get('identificacionFidelizado'),
                 values.get('nombreFidelizado'), values.get('mensaje'),
-                values.get('fecha'), values.get('valorRedimido'),
+                fecha, values.get('valorRedimido'),
                 values.get('idTransaccion'), values.get('estado'),
                 values.get('valorAcumulado'),
                 values.get('idtipoidentificacion'),
@@ -508,7 +399,8 @@ def bridge_write_operations(db: SqlDatabase) -> dict[str, Operation]:
                 values.get('identificacionPromocion'),
                 values.get('idTipoVehiculo'),
             ),
-        )
+        )], count_rows=False)
+        return [SqlAffectedRows(affectedRows=1)]
 
     def accumulator_batch(**values):
         items = values.get('items') or []
@@ -527,8 +419,9 @@ def bridge_write_operations(db: SqlDatabase) -> dict[str, Operation]:
 
     def delete_prices(*, codigoIsla: int):
         return affected(
-            "DELETE FROM dbo.ArticuloPrecioProgramado WHERE CodigoIsla = ?",
-            (str(codigoIsla),),
+            "EXEC dbo.SP_ArticuloPrecioProgramado "
+            "@Operacion=N'DELETE_BY_ISLA', @CodigoIsla=?",
+            (codigoIsla,),
         )
 
     def update_general(*, llave: str, valor):
@@ -536,8 +429,8 @@ def bridge_write_operations(db: SqlDatabase) -> dict[str, Operation]:
         if llave not in _GENERAL_CONFIG_KEYS:
             raise ApiError(400, 'INVALID_PARAMETERS', 'Llave de ConfiguracionGeneral no permitida')
         return affected(
-            f"UPDATE dbo.ConfiguracionGeneral SET [{llave}] = ?",
-            (valor,),
+            "EXEC dbo.SP_Bridge_ConfiguracionGeneral @Llave=?, @Valor=?",
+            (llave, valor),
         )
 
     def update_invoice_payment(**values):

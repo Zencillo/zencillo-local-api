@@ -52,6 +52,7 @@ class LicenseQuery(Enum):
     REFRESH_INITIAL = "refresh_initial.sql"
     UPSERT_ZETA_CONFIG = "upsert_zeta_config.sql"
     UPSERT_ECUADOR_SETTING = "upsert_ecuador_setting.sql"
+    AUTHENTICATE_CLOUD = "authenticate_cloud.sql"
 
 
 @cache
@@ -316,7 +317,7 @@ def license_operations(db: SqlDatabase) -> dict[str, Operation]:
         return db.read(load_license_query(LicenseQuery.POS_STARTUP), PosStartup)
 
     def capturer_startup():
-        return db.read(load_license_query(LicenseQuery.CAPTURER_STARTUP), CapturerStartup)
+        return db.read(_BOOTSTRAP_CAPTURER_CONFIG_SQL, CapturerStartup)
 
     def capturer_assignment(*, idIsla: int, numeroCapturador: int):
         return db.read(load_license_query(LicenseQuery.CAPTURER_ASSIGNMENT), CapturerAssignment,
@@ -438,32 +439,70 @@ class CloudLicenseIdentity(BaseModel):
     ContrasenaLicencia: str
 
 
+class CloudLicenseBootstrap(BaseModel):
+    IdCompania: int
+    IdCentroVenta: int
+    CodigoIsla: int
+    UsuarioLicencia: str
+    ContrasenaLicencia: str
+
+
+# Esta lectura debe funcionar antes del JWT y antes de instalar migraciones.
+# No puede depender de los procedimientos propios de Local API.
+_BOOTSTRAP_CLOUD_LICENSE_SQL = """
+SELECT
+    IdCompania,
+    IdCentroVenta,
+    CodigoIsla,
+    UsuarioLicencia,
+    ContrasenaLicencia
+FROM dbo.ConfiguracionInicial WITH (NOLOCK)
+WHERE CodigoIsla <> 999;
+"""
+
+# Capturador consulta esta llave antes de solicitar ValidateSqlMigrations.
+# Esta lectura tampoco puede depender de procedimientos del paquete.
+_BOOTSTRAP_CAPTURER_CONFIG_SQL = """
+SELECT Valor, Llave
+FROM dbo.ConfiguracionCapturador;
+"""
+
+
+def _local_cloud_identity(db: SqlDatabase) -> CloudLicenseBootstrap:
+    rows = db.read(
+        _BOOTSTRAP_CLOUD_LICENSE_SQL,
+        CloudLicenseBootstrap,
+    )
+    available = [
+        row
+        for row in rows
+        if row.UsuarioLicencia.strip() and row.ContrasenaLicencia
+    ]
+    if not available:
+        raise ApiError(
+            409, "CLOUD_LICENSE_UNAVAILABLE",
+            "Licencia Cloud no disponible en la configuración local",
+        )
+    return available[0]
+
+
 def authenticate_cloud_license(db: SqlDatabase, company: int, user: str,
                                password: str) -> str:
-    rows = db.read(
-        "SELECT IdCompania, IdCentroVenta, CodigoIsla, UsuarioLicencia, "
-        "ContrasenaLicencia FROM dbo.ConfiguracionInicial "
-        "WHERE IdCompania = ? AND UsuarioLicencia = ?;",
-        CloudLicenseIdentity,
-        parameters=(company, user),
-    )
-    matches = [row for row in rows if hmac.compare_digest(row.ContrasenaLicencia, password)]
-    if len(matches) != 1:
+    del company
+    row = _local_cloud_identity(db)
+    if (not hmac.compare_digest(row.UsuarioLicencia, user) or
+            not hmac.compare_digest(row.ContrasenaLicencia, password)):
         raise ApiError(401, "LICENSE_LOGIN_REJECTED", "Credenciales de licenciamiento inválidas")
-    row = matches[0]
     return f"{row.IdCompania}/{row.IdCentroVenta}/{row.CodigoIsla}"
 
 
 def load_cloud_license(db: SqlDatabase, station: str) -> tuple[int, CloudLicense]:
-    try:
-        company, center, island = (int(part) for part in station.split("/"))
-    except ValueError:
-        raise ApiError(403, "INVALID_STATION", "Perfil de estación inválido") from None
-    rows = db.read(load_license_query(LicenseQuery.CLOUD_LICENSE), CloudLicense,
-                   parameters=(company, center, island))
-    if len(rows) != 1 or not rows[0].UsuarioLicencia.strip() or not rows[0].ContrasenaLicencia:
-        raise ApiError(409, "CLOUD_LICENSE_UNAVAILABLE", "Licencia Cloud no disponible para la estación")
-    return company, rows[0]
+    del station
+    row = _local_cloud_identity(db)
+    return row.IdCompania, CloudLicense(
+        UsuarioLicencia=row.UsuarioLicencia,
+        ContrasenaLicencia=row.ContrasenaLicencia,
+    )
 
 
 def cloud_license_operation(db: SqlDatabase) -> dict[str, Operation]:
@@ -619,15 +658,9 @@ class CloudRefresh(StrictModel):
 
 def cloud_refresh_operation(db: SqlDatabase) -> dict[str, Operation]:
     def refresh(*, heads, zeta, settings, vehicles, expenses, payments, message):
-        station, _ = request_actor.get()
-        if station != '900716/10370/1':
-            raise ApiError(403, 'STATION_MISMATCH', 'Estación no autorizada para el piloto')
         keys = [item['key'] for item in settings]
         if len(keys) != len(set(keys)) or not CLOUD_REFRESH_KEYS.issuperset(keys):
             raise ApiError(400, 'INVALID_PARAMETERS', 'Configuración Cloud no permitida')
-        if expenses and any(item['idcompania'] != 900716 for item in expenses['items']):
-            raise ApiError(403, 'STATION_MISMATCH', 'Compañía no autorizada')
-
         xml = Element('Items')
         for item in settings:
             # La respuesta Cloud puede traer JSON codificado como entidades HTML.
@@ -635,7 +668,6 @@ def cloud_refresh_operation(db: SqlDatabase) -> dict[str, Operation]:
             # valor original (por ejemplo, JSON con comillas reales).
             SubElement(xml, 'Item', Llave=item['key'], Valor=unescape(item['value']))
         statements = [
-            (load_license_query(LicenseQuery.REFRESH_DEMO_GUARD), ()),
             (load_license_query(LicenseQuery.UPSERT_ZETA_CONFIG), (
                 int(zeta['manejaZeta']), int(zeta['zetaAutomatica']), int(zeta['manejaConsola']),
                 zeta['horaInicio'], zeta['horaFin'],
@@ -701,11 +733,7 @@ class StartupBatch(StrictModel):
 
 def startup_batch_operation(db: SqlDatabase) -> dict[str, Operation]:
     def batch(*, heads, idPuntoVenta):
-        station, _ = request_actor.get()
-        try:
-            island = int(station.rsplit('/', 1)[1])
-        except (ValueError, IndexError):
-            raise ApiError(403, 'INVALID_STATION', 'Perfil de estación inválido') from None
+        island = _local_cloud_identity(db).CodigoIsla
         routes = {
             'CONFIG_POS': ('ListarConfiguracionOperativaPOS', {}),
             'CONFIG_CAPTURADOR': ('ListarConfiguracionOperativaCapturador', {}),
@@ -750,11 +778,7 @@ class InitialEnvironment(StrictModel):
 
 def initial_environment_operation(db: SqlDatabase) -> dict[str, Operation]:
     def update(*, tipoAmbiente: int, codeIsla: str):
-        station, _ = request_actor.get()
-        if station != '900716/10370/1' or codeIsla != station.rsplit('/', 1)[1]:
-            raise ApiError(403, 'STATION_MISMATCH', 'Estación no autorizada para el piloto')
         count = db.write([
-            (load_license_query(LicenseQuery.REFRESH_DEMO_GUARD), ()),
             (load_license_query(LicenseQuery.UPDATE_INITIAL_ENVIRONMENT), (tipoAmbiente, codeIsla)),
         ], count_rows=True)
         return [SqlAffectedRows(affectedRows=count)]
@@ -766,34 +790,23 @@ def initial_environment_operation(db: SqlDatabase) -> dict[str, Operation]:
         return scoped_write(LicenseQuery.UPDATE_INITIAL_SETTINGS, (utilizaFidelizacion, mensaje))
 
     def scoped_write(query, parameters):
-        station, _ = request_actor.get()
-        if station != '900716/10370/1':
-            raise ApiError(403, 'STATION_MISMATCH', 'Estación no autorizada para el piloto')
-        count = db.write([(load_license_query(LicenseQuery.REFRESH_DEMO_GUARD), ()),
-                          (load_license_query(query), parameters)], count_rows=True)
+        count = db.write([(load_license_query(query), parameters)], count_rows=True)
         return [SqlAffectedRows(affectedRows=count)]
 
     def electronic_payment(*, code: str, electronic: str):
         count = db.write([
-            (load_license_query(LicenseQuery.REFRESH_DEMO_GUARD), ()),
             (load_license_query(LicenseQuery.REFRESH_PAYMENT), (electronic, code)),
         ], count_rows=True)
         return [SqlAffectedRows(affectedRows=count)]
 
     def demo_insert(query, parameters):
         count = db.write([
-            (load_license_query(LicenseQuery.REFRESH_DEMO_GUARD), ()),
             (load_license_query(query), parameters),
         ], count_rows=True)
         return [SqlAffectedRows(affectedRows=count)]
 
     def insert_capturer(*, llave, valor):
-        station, _ = request_actor.get()
-        try:
-            company, center, island = (int(part) for part in station.split('/'))
-        except ValueError:
-            raise ApiError(403, 'INVALID_STATION', 'Perfil de estación inválido') from None
-        return demo_insert(LicenseQuery.INSERT_CAPTURER_SETTING, (company, center, island, llave, valor))
+        return demo_insert(LicenseQuery.INSERT_CAPTURER_SETTING, (None, None, None, llave, valor))
 
     def upsert_capturer(*, llave, valor):
         return demo_insert(
@@ -810,6 +823,13 @@ def initial_environment_operation(db: SqlDatabase) -> dict[str, Operation]:
     def insert_loyalty_type(*, idClienteFidelizado, clienteFidelizado):
         return demo_insert(LicenseQuery.INSERT_LOYALTY_TYPE, (idClienteFidelizado, clienteFidelizado))
 
+    def delete_loyalty_types():
+        count = db.write(
+            [("DELETE FROM dbo.ClienteFidelizadoTipo;", ())],
+            count_rows=True,
+        )
+        return [SqlAffectedRows(affectedRows=count)]
+
     def list_loyalty_types():
         return db.read(load_license_query(LicenseQuery.LIST_LOYALTY_TYPES), LoyaltyTypeRow)
 
@@ -817,6 +837,7 @@ def initial_environment_operation(db: SqlDatabase) -> dict[str, Operation]:
             'InsertarLlaveConfiguracionCapturador': (CapturerSettingUpdate, insert_capturer),
             'InsertarCertificadorGuatemala': (CertifierSetting, insert_certifier),
             'InsertarTipoClienteFidelizado': (LoyaltyType, insert_loyalty_type),
+            'EliminarTiposClienteFidelizado': (NoParameters, delete_loyalty_types),
             'ListarTiposClienteFidelizado': (NoParameters, list_loyalty_types),
             'ActualizarFormaPagoFacturaElectronica': (StartupPayment, electronic_payment),
             'ActualizarAmbienteConfiguracionInicial': (InitialEnvironment, update),

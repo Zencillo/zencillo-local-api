@@ -1,1 +1,1 @@
-SELECT * FROM gasto_tipo WHERE estado = 1
+EXEC dbo.SP_GastoTipo @Operacion = N'LIST';

@@ -73,6 +73,47 @@ def test_wrong_secret(setup):
     check_error(login(setup[0], secret="wrong"), 401, "UNAUTHENTICATED")
 
 
+def test_admin_logs_use_local_key_without_sql(setup):
+    client, connect, _, _ = setup
+    rejected = client.post("/adminlogs/login", json={"password": "wrong"})
+    check_error(rejected, 401, "ADMIN_UNAUTHENTICATED")
+
+    accepted = client.post(
+        "/adminlogs/login", json={"password": "zencillo2026capturador"},
+    )
+    assert accepted.status_code == 200
+    assert accepted.json() == {"success": True}
+    assert "local_api_admin" in accepted.cookies
+    connect.assert_not_called()
+
+
+def test_capturador_logs_require_jwt_and_are_saved(tmp_path):
+    digest = hash_secret("test-device-secret")
+    settings = Settings(
+        jwt_key="test-only-key-not-for-deployment-123",
+        station="station-test",
+        connection_string="mock-connection",
+        devices={
+            "allowed": Device(
+                station="station-test", secret_hash=digest, operations=set(),
+            ),
+        },
+    )
+    uploader = MagicMock()
+    from app.main import create_registered_app
+    with TestClient(create_registered_app(
+        settings, {}, firebase_log_uploader=uploader,
+    )) as client:
+        body = {"path": "company/station/capturador_logs/log.json", "content": "{\"ok\":true}"}
+        check_error(client.post("/v1/logs", json=body), 401, "UNAUTHENTICATED")
+
+        response = client.post("/v1/logs", json=body, headers=headers(client))
+
+    assert response.status_code == 200
+    assert response.json()["data"] == {"uploaded": True}
+    uploader.upload.assert_called_once_with(body["path"], body["content"])
+
+
 def test_license_bootstrap_precedes_license_authenticated_token():
     settings = Settings(
         jwt_key="test-only-key-not-for-deployment-123",
@@ -88,8 +129,13 @@ def test_license_bootstrap_precedes_license_authenticated_token():
     )
     connect = MagicMock()
     cursor = connect.return_value.cursor.return_value
-    cursor.description = [("UsuarioLicencia",), ("ContrasenaLicencia",)]
-    cursor.fetchall.return_value = [("license-user", "license-password")]
+    cursor.description = [
+        ("IdCompania",), ("IdCentroVenta",), ("CodigoIsla",),
+        ("UsuarioLicencia",), ("ContrasenaLicencia",),
+    ]
+    cursor.fetchall.return_value = [
+        (900716, 1, 1, "license-user", "license-password"),
+    ]
     with TestClient(create_app(settings, connect=connect)) as client:
         bootstrap = client.post(
             "/v1/auth/license",
@@ -153,7 +199,7 @@ def test_invalid_token(setup, authorization):
     connect.assert_not_called()
 
 
-def test_station_mismatch(setup):
+def test_station_claim_does_not_restrict_sql_scope(setup):
     client, connect, _, settings = setup
     raw = headers(client)["Authorization"][7:]
     claims = jwt.decode(raw, options={"verify_signature": False})
@@ -161,8 +207,8 @@ def test_station_mismatch(setup):
     token = jwt.encode(claims, settings.jwt_key, algorithm="HS256")
     result = client.post("/v1/operations", json=QUERY,
                          headers={"Authorization": f"Bearer {token}"})
-    check_error(result, 403, "STATION_MISMATCH")
-    connect.assert_not_called()
+    assert result.status_code == 200
+    connect.assert_called_once()
 
 
 @pytest.mark.parametrize("device,request_body,status,code", [
@@ -194,27 +240,30 @@ def test_read_and_serialization(setup, rows, items):
     assert result.json() == {
         "success": True, "message": "Operación completada", "data": {"items": items},
     }
-    cursor.execute.assert_called_once_with("SELECT idtipovehiculo, tipovehiculo FROM tipo_vehiculo")
+    cursor.execute.assert_called_once_with("EXEC dbo.SP_TipoVehiculo @Operacion = N'LIST';")
     cursor.close.assert_called_once()
     connect.return_value.close.assert_called_once()
     assert connect.return_value.timeout == settings.sql_timeout
 
 
 @pytest.mark.parametrize("state,status,code", [
-    ("08001", 503, "SQL_UNAVAILABLE"), ("HYT00", 504, "SQL_TIMEOUT"),
+    ("08001", 503, "SQL_UNAVAILABLE"),
+    ("HYT00", 504, "SQL_TIMEOUT"),
+    ("42000", 502, "SQL_QUERY_FAILED"),
 ])
 def test_sql_error_is_controlled(setup, state, status, code):
     client, connect, cursor, _ = setup
     cursor.execute.side_effect = pyodbc.Error(state, "SECRET driver error")
     result = client.post("/v1/operations", json=QUERY, headers=headers(client))
     check_error(result, status, code)
+    assert "SP_TipoVehiculo" in result.json()["message"]
     assert "SECRET" not in result.text
     cursor.close.assert_called_once()
     connect.return_value.close.assert_called_once()
 
 
 @pytest.mark.parametrize("operation,sql,columns,row,expected", [
-    ("ListarTiposGasto", "SELECT * FROM gasto_tipo WHERE estado = 1",
+    ("ListarTiposGasto", "EXEC dbo.SP_GastoTipo @Operacion = N'LIST';",
      ("idcompania", "idgastotipo", "gastotipo", "contabilidadcuenta", "estado",
       "fechacreacion", "fechamodificacion", "fechaultimomovimiento", "campoInterno"),
      (1, 2, "Peaje", "0001", True, datetime(2026, 11, 24), None, None, "privado"),
@@ -222,17 +271,17 @@ def test_sql_error_is_controlled(setup, state, status, code):
       "estado": True, "fechacreacion": "2026-11-24T00:00:00", "fechamodificacion": None,
       "fechaultimomovimiento": None, "campoInterno": "privado"}),
     ("ListarConfiguracionRedondeo",
-     "SELECT [Documento], [Posicion], [Descripcion], [AplicaRedondeo], [FactorRedondeo] FROM [ConfiguracionRedondeo]",
+     "EXEC dbo.SP_ConfiguracionRedondeo;",
      ("Documento", "Posicion", "Descripcion", "AplicaRedondeo", "FactorRedondeo"),
      ("FC", 2, None, False, Decimal("0.05")),
      {"Documento": "FC", "Posicion": 2, "Descripcion": None, "AplicaRedondeo": 0, "FactorRedondeo": 0.05}),
     ("ListarConfiguracionRedondeo",
-     "SELECT [Documento], [Posicion], [Descripcion], [AplicaRedondeo], [FactorRedondeo] FROM [ConfiguracionRedondeo]",
+     "EXEC dbo.SP_ConfiguracionRedondeo;",
      ("Documento", "Posicion", "Descripcion", "AplicaRedondeo", "FactorRedondeo"),
      (4, 2, "Demo", True, 5),
      {"Documento": 4, "Posicion": 2, "Descripcion": "Demo", "AplicaRedondeo": 1, "FactorRedondeo": 5}),
     ("ListarCombustibles",
-     "SELECT [IdCombustible], [IdArticulo], [Color], [Nombre], [CodigoArticulo] FROM [Combustible]",
+     "EXEC dbo.SP_Combustible;",
      ("IDCOMBUSTIBLE", "IdArticulo", "Color", "Nombre", "CodigoArticulo"),
      (3, 4, None, "DiÃ©sel", "0121"),
      {"IDCOMBUSTIBLE": 3, "IdArticulo": 4, "Color": None, "Nombre": "DiÃ©sel", "CodigoArticulo": "0121"}),
@@ -337,7 +386,8 @@ def test_phase13_fuel_by_face_preserves_null_and_legacy_bit(setup):
     assert set(item) == set(values)
     assert item["CodigoArticulo"] == "0121"
     assert item["IdPresentacion"] is None
-    assert type(item["PrecioAbierto"]) is bool and item["PrecioAbierto"] is True
+    # Contrato Capturador/API: BIT viaja como 0/1 (_to_json convierte bool→int).
+    assert type(item["PrecioAbierto"]) is int and item["PrecioAbierto"] == 1
     assert item["PrecioArticulo"] == 3.14
 
 
@@ -392,8 +442,12 @@ def test_phase14_capturer_config_cannot_request_arbitrary_keys(setup):
     assert response.status_code == 200
     assert response.json()["data"]["items"] == [{"Llave": "TIMEOUT_IMPRESION", "Valor": "001"}]
     sql, = cursor.execute.call_args.args
-    assert sql.strip() == "SELECT Valor, Llave\nFROM ConfiguracionCapturador"
+    normalized = " ".join(sql.split()).upper()
+    assert normalized == (
+        "SELECT VALOR, LLAVE FROM DBO.CONFIGURACIONCAPTURADOR;"
+    )
     assert "CLIENT_SECRET" not in sql
+    assert "?" not in sql  # sin parámetros que permitan proyectar llaves arbitrarias
 
 
 
@@ -448,7 +502,7 @@ def test_station_queries_bind_existing_filters_and_preserve_values(setup, name, 
     ("GuardarClienteOffline", {"identificacion": "LAB-TEST", "nombreCliente": "Demo"},
      "EXEC dbo.sp_UpsertClienteOffLine", ("LAB-TEST", "Demo", None, None, None, None, None, None, None)),
     ("ReemplazarSubsidiosEcuador", {"items": [{"idArticulo": 10, "subsidioFactor": 0.125, "ano": 2090, "mes": 11}]},
-     "INSERT INTO SubsidioEcuador", (10, 0.125, 2090, 11)),
+     "SP_SubsidioEcuador @Operacion = N'INSERT'", (10, 0.125, 2090, 11)),
 ])
 @pytest.mark.parametrize("fail", [False, True])
 def test_station_writes_commit_or_roll_back_a_single_transaction(setup, operation, parameters, statement, bindings, fail):
@@ -504,7 +558,8 @@ def test_ecuador_save_is_one_transaction_with_fixed_keys(setup, fails):
     names = []
 
     def execute(sql, *parameters):
-        if "UPDATE dbo.ConfiguracionCapturador" in sql:
+        # Migración SP: el upsert Ecuador se ejecuta vía EXEC tipado, no UPDATE inline.
+        if "SP_Lic_UpsertEcuadorSetting" in sql:
             names.append(parameters)
             if fails and len(names) == 2:
                 raise pyodbc.Error("22003", "fixture")
@@ -560,7 +615,7 @@ def test_price_history_is_laboratory_only_and_binds_parameters(setup, fails):
     connect.assert_not_called()
 
     def execute(sql, *parameters):
-        if "INSERT INTO" in sql:
+        if "SP_ArticuloPrecioProgramadoManual" in sql and "INSERT" in sql:
             assert parameters == (1, 2, "03", Decimal("4.125"), "2026-11-26 12:00:00", 0, "LAB")
             if fails:
                 raise pyodbc.Error("22003", "fixture")

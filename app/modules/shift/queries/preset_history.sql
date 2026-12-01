@@ -1,2 +1,2 @@
-SELECT IdHistorialPreset, Cantidad, Hora, Cara, Tipo, IdTurno, Producto
-FROM dbo.HistorialPreset WHERE IdTurno = ?;
+EXEC dbo.SP_Shift_PresetHistory
+    @p1 = ?;

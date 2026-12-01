@@ -28,8 +28,8 @@ def target(station):
     return f"ZencilloLocalApi/StationSQL/{station}"
 
 
-def connection_string(profile):
-    if profile.user.casefold() == "sa":
+def connection_string(profile, *, allow_sa=False, trust_server_certificate=False):
+    if profile.user.casefold() == "sa" and not allow_sa:
         raise ValueError("Provision a restricted SQL account for the station.")
     password = profile.password.get_secret_value()
     if not password or any(
@@ -46,7 +46,8 @@ def connection_string(profile):
         "DRIVER": "ODBC Driver 18 for SQL Server",
         "SERVER": f"tcp:{endpoint}",
         "DATABASE": profile.database, "UID": profile.user, "PWD": password,
-        "Encrypt": "yes", "TrustServerCertificate": "no",
+        "Encrypt": "yes",
+        "TrustServerCertificate": "yes" if trust_server_certificate else "no",
     }
     return ";".join(key + "={" + value.replace("}", "}}") + "}" for key, value in options.items())
 
@@ -76,7 +77,12 @@ def install(data, confirmed_station, connect=pyodbc.connect, store=save, *, veri
                     raise ValueError("El perfil SQL requiere una cuenta de permisos limitados.")
                 for query in (ArticleQuery.VEHICLE_TYPES, ArticleQuery.EXPENSE_TYPES,
                               ArticleQuery.ROUNDING_CONFIG, ArticleQuery.FUELS):
-                    cursor.execute(f"SELECT TOP (0) * FROM ({load_query(query)}) AS catalog")
+                    # Las consultas de catálogo son EXEC de procedimientos; no son
+                    # embebibles como subconsulta. Se valida metadata del result set.
+                    cursor.execute(load_query(query))
+                    if cursor.description is None:
+                        raise ValueError("El catálogo SQL no devolvió metadatos de columnas.")
+                    cursor.fetchall()
     store(profile.user, connection, target=target(profile.station))
 
 

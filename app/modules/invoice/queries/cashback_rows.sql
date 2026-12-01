@@ -1,6 +1,11 @@
-IF ? IS NULL OR ? IS NULL OR ? IS NULL OR
-   (? IS NOT NULL AND NOT EXISTS (
-     SELECT 1 FROM dbo.TurnoEmpleado WITH (NOLOCK) WHERE IdTurno = ? AND Isla = ?))
-  RAISERROR('Estacion no autorizada.', 16, 1);
-ELSE
-  EXEC dbo.GetCashBack @pIdTurno = ?, @pIdCashBack = ?, @pNumero = ?, @pTop = ?;
+EXEC dbo.SP_Inv_CashbackRows
+    @p1 = ?,
+    @p2 = ?,
+    @p3 = ?,
+    @p4 = ?,
+    @p5 = ?,
+    @p6 = ?,
+    @p7 = ?,
+    @p8 = ?,
+    @p9 = ?,
+    @p10 = ?;

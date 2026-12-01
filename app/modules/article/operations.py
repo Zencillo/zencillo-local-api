@@ -175,12 +175,9 @@ class SqlAffectedRows(BaseModel):
     affectedRows: int
 
 
-def article_statement_operations(repository: ArticleRepository, guard: str) -> dict[str, Operation]:
+def article_statement_operations(repository: ArticleRepository) -> dict[str, Operation]:
     def statement(query, params=()):
-        station, _ = request_actor.get()
-        if station != '900716/10370/1':
-            raise ApiError(403, 'STATION_MISMATCH', 'Estación no autorizada para el piloto')
-        count = repository.db.write([(guard, ()), (load_query(query), params)], count_rows=True)
+        count = repository.db.write([(load_query(query), params)], count_rows=True)
         return [SqlAffectedRows(affectedRows=count)]
 
     def delete():
@@ -203,8 +200,6 @@ def article_statement_operations(repository: ArticleRepository, guard: str) -> d
 
     def insert_expense(*, idgastotipo, idcompania, gastotipo, contabilidadcuenta, estado,
                        fechacreacion, fechamodificacion, fechaultimomovimiento):
-        if idcompania != 900716:
-            raise ApiError(403, 'STATION_MISMATCH', 'Compañía no autorizada')
         return statement(ArticleQuery.INSERT_EXPENSE_TYPE, (idgastotipo, idcompania, gastotipo,
             contabilidadcuenta, estado, fechacreacion, fechamodificacion, fechaultimomovimiento))
 

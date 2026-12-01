@@ -40,8 +40,6 @@ class Settings:
             raise ValueError("LOCAL_API_JWT_KEY requiere al menos 32 bytes.")
         if not 1 <= self.token_seconds <= 900 or not 1 <= self.sql_timeout <= 60:
             raise ValueError("TTL JWT o timeout SQL fuera de rango.")
-        if self.sql_login_required and self.envelope_keys_path is None:
-            raise ValueError("La autenticación SQL requiere el transporte cifrado local.")
         if not self.station or not self.devices or any(
             device.station != self.station for device in self.devices.values()
         ):

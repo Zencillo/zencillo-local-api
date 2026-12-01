@@ -30,6 +30,7 @@ class LocalAuth:
         self.settings = settings
         self.instance_binding = instance_binding
         self.dummy_hash = hash_secret(secrets.token_hex(32))
+        self.validated_stations: dict[str, str] = {}
 
     def issue(self, device_id: str, secret: str, verify=None) -> str:
         device = self.settings.devices.get(device_id)
@@ -51,16 +52,28 @@ class LocalAuth:
 
     def issue_validated(self, device_id: str, station: str) -> str:
         device = self.settings.devices.get(device_id)
-        if not device or not device.enabled or device.station != station:
-            raise ApiError(403, "STATION_MISMATCH", "Estación no autorizada")
+        if not device or not device.enabled:
+            raise ApiError(403, "FORBIDDEN", "Dispositivo no autorizado")
+        self.validated_stations[device_id] = station
         now = datetime.now(timezone.utc)
         return jwt.encode(
             {
-                "sub": device_id, "station": station,
+                "sub": device_id, "station": device.station,
                 **({"boot": self.instance_binding} if self.instance_binding is not None else {}),
                 "iss": self.settings.issuer, "aud": self.settings.audience,
                 "iat": now, "exp": now + timedelta(seconds=self.settings.token_seconds),
             },
+            self.settings.jwt_key, algorithm="HS256",
+        )
+
+    def issue_sql(self) -> str:
+        """The SQL user/password was validated before issuing the local JWT."""
+        device = self.settings.devices["sql"]
+        now = datetime.now(timezone.utc)
+        return jwt.encode(
+            {"sub": "sql", "station": device.station, "iss": self.settings.issuer,
+             "aud": self.settings.audience, "iat": now,
+             "exp": now + timedelta(seconds=self.settings.token_seconds)},
             self.settings.jwt_key, algorithm="HS256",
         )
 
@@ -78,6 +91,5 @@ class LocalAuth:
         device = self.settings.devices.get(payload["sub"])
         if not device or not device.enabled:
             raise ApiError(403, "FORBIDDEN", "Dispositivo no autorizado")
-        if payload["station"] != device.station or device.station != self.settings.station:
-            raise ApiError(403, "STATION_MISMATCH", "Estación no autorizada")
-        return device, payload["sub"]
+        station = self.validated_stations.get(payload["sub"], device.station)
+        return device.model_copy(update={"station": station}), payload["sub"]

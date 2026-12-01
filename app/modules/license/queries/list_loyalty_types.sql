@@ -1,1 +1,1 @@
-SELECT TOP (1000) IdClienteFidelizado, ClienteFidelizado FROM dbo.ClienteFidelizadoTipo;
+EXEC dbo.SP_Lic_ListLoyaltyTypes;

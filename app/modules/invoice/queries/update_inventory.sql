@@ -1,4 +1,8 @@
-UPDATE AEP SET saldo = ISNULL(AEP.saldo, 0) - ?
-FROM dbo.articuloexistencia_pv AEP
-WHERE AEP.idarticulo = ? AND AEP.idpuntoventa = ?
-  AND ? IS NOT NULL AND ? IS NOT NULL AND ? IS NOT NULL AND ? IS NOT NULL;
+EXEC dbo.SP_Inv_UpdateInventory
+    @p1 = ?,
+    @p2 = ?,
+    @p3 = ?,
+    @p4 = ?,
+    @p5 = ?,
+    @p6 = ?,
+    @p7 = ?;

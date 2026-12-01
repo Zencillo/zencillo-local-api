@@ -1,1 +1,3 @@
-UPDATE dbo.TurnoEmpleado SET facturar_ventas = 1 WHERE IdTurno = ? AND Isla = ?;
+EXEC dbo.SP_Shift_MarkInvoicing
+    @p1 = ?,
+    @p2 = ?;

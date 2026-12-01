@@ -1,1 +1,1 @@
-SELECT idtipovehiculo, tipovehiculo FROM tipo_vehiculo
+EXEC dbo.SP_TipoVehiculo @Operacion = N'LIST';

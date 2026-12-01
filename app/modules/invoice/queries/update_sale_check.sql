@@ -1,19 +1,7 @@
-UPDATE
-    C
-SET
-    Estado = ?
-FROM
-    dbo.CheckVentasEstacion AS C
-WHERE
-    C.IdVentaEstacion = ?
-AND C.CodigoIsla      = CONVERT(VARCHAR(20), ?)
-AND EXISTS
-    (
-        SELECT
-            1
-        FROM
-            dbo.ConfiguracionInicial
-        WHERE
-            IdCompania    = ?
-        AND IdCentroVenta = ?
-        AND CodigoIsla    = ?);
+EXEC dbo.SP_Inv_UpdateSaleCheck
+    @p1 = ?,
+    @p2 = ?,
+    @p3 = ?,
+    @p4 = ?,
+    @p5 = ?,
+    @p6 = ?;

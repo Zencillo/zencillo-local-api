@@ -2,6 +2,7 @@
 import base64
 import binascii
 import json
+import re
 from pathlib import Path
 
 from cryptography.hazmat.primitives import padding
@@ -10,6 +11,8 @@ from pydantic import BaseModel, SecretStr, ValidationError
 
 from app.install_station_sql import StationSqlProfile, connection_string
 
+# Compatibilidad obligatoria con AUTOMATIZACION.security_zen de Capturador.
+_CAPTURADOR_SECURITY_ZEN_KEY = "Z3NC&LL0AP&C@SQL"
 
 class SecurityZenError(ValueError):
     pass
@@ -53,7 +56,14 @@ def read_security_zen(path: Path, key: bytes) -> LegacyCredentials:
         raise SecurityZenError("Archivo de configuración SQL no disponible.") from None
 
 
-def station_profile(credentials: LegacyCredentials, station: str, port: int | None = None) -> StationSqlProfile:
+def station_profile(
+    credentials: LegacyCredentials,
+    station: str,
+    port: int | None = None,
+    *,
+    allow_sa: bool = False,
+    trust_server_certificate: bool = False,
+) -> StationSqlProfile:
     server = credentials.server.strip()
     if server.lower().startswith("tcp:"):
         server = server[4:]
@@ -72,23 +82,43 @@ def station_profile(credentials: LegacyCredentials, station: str, port: int | No
             server = server.split(":", 1)[0]
         if port is None:
             port = 1433
+    # StationSqlProfile exige compañía/centro/isla; el servicio HTTP portable usa un id sintético.
+    profile_station = station if re.fullmatch(r"[1-9][0-9]*/[1-9][0-9]*/[1-9][0-9]*", station) else "1/1/1"
     try:
         if not credentials.password.get_secret_value().strip():
             raise ValueError()
-        profile = StationSqlProfile(station=station, server=server.strip(), port=port,
+        profile = StationSqlProfile(station=profile_station, server=server.strip(), port=port,
                                     instance=instance.strip() if instance is not None else None,
                                     database=credentials.database.strip(), user=credentials.user.strip(),
                                     password=credentials.password)
-        connection_string(profile)
+        connection_string(
+            profile,
+            allow_sa=allow_sa,
+            trust_server_certificate=trust_server_certificate,
+        )
         return profile
     except (ValueError, ValidationError):
         raise SecurityZenError("Perfil del archivo SQL no habilitado para estación.") from None
 
 
-def load_station_profile(root: Path, station: str, port: int | None = None) -> StationSqlProfile | None:
+def load_station_profile(
+    root: Path,
+    station: str,
+    port: int | None = None,
+    *,
+    allow_sa: bool = False,
+    trust_server_certificate: bool = False,
+) -> StationSqlProfile | None:
     from app.core.machine_secret import read
     try:
-        key = read(root / "legacy-sql-key.dpapi").encode("utf-8")
-        return station_profile(read_security_zen(root / "AUTOMATIZACION.security_zen", key), station, port)
+        key_file = root / "legacy-sql-key.dpapi"
+        key = (read(key_file) if key_file.is_file() else _CAPTURADOR_SECURITY_ZEN_KEY).encode("utf-8")
+        return station_profile(
+            read_security_zen(root / "AUTOMATIZACION.security_zen", key),
+            station,
+            port,
+            allow_sa=allow_sa,
+            trust_server_certificate=trust_server_certificate,
+        )
     except (OSError, ValueError, TypeError, AttributeError):
         return None
